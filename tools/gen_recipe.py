@@ -815,10 +815,10 @@ def main() -> None:
     if args.gba_elf:
         syms = vtree_manifest.gba_symbols(args.nm, args.gba_elf)
         out.vtree = vtree_manifest.metadata(args.decomp, syms)
-        missing = [m["folder"] for m in out.vtree["maps"] if m["rom"] is None]
-        missing += [l["id"] for l in out.vtree["layouts"] if "name" in l and l["rom"] is None]
-        if missing:
-            raise SystemExit("gen_recipe: no ROM symbol for %s" % missing[:5])
+        try:
+            vtree_manifest.validate_rom_symbols(out.vtree)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
         lit_before = len(cover.literals)
         for rel in vtree_manifest.binary_inputs(args.decomp):
             data = (args.decomp / rel).read_bytes()

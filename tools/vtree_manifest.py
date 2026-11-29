@@ -20,6 +20,45 @@ import subprocess
 from pathlib import Path
 
 CONNECTION_DIRECTIONS = {1: "down", 2: "up", 3: "left", 4: "right", 5: "dive", 6: "emerge"}
+# These append-only maps/layouts are recreated from authored generator code,
+# not original-ROM symbols or redistributed copies of blockdata.
+GENERATED_LAYOUTS = {"LAYOUT_OLDALE_TOWN_MART_BOUTIQUE", "LAYOUT_OLDALE_TOWN_BOUTIQUE"}
+GENERATED_MAPS = {"OldaleTown_Boutique"}
+
+
+def validate_generated_overlays(root: Path) -> bool:
+    """Only the exact authored append-only overlay may omit ROM symbols."""
+    layouts = json.loads((root / "data/layouts/layouts.json").read_text())["layouts"]
+    groups = json.loads((root / "data/maps/map_groups.json").read_text())
+    ids = [entry["id"] for entry in layouts]
+    group = "gMapGroup_IndoorBoutiques"
+    occurrences = [(g, n) for g, name in enumerate(groups["group_order"])
+                   for n, folder in enumerate(groups[name]) if folder in GENERATED_MAPS]
+    declared = bool(GENERATED_LAYOUTS.intersection(ids)) or group in groups["group_order"] or bool(occurrences)
+    if not declared:
+        return False
+    expected = [("LAYOUT_OLDALE_TOWN_MART_BOUTIQUE", "OldaleTown_MartBoutique", 8),
+                ("LAYOUT_OLDALE_TOWN_BOUTIQUE", "OldaleTown_Boutique", 10)]
+    if len(layouts) < 443 or ids[441:443] != [entry[0] for entry in expected] or any(ids.count(ident) != 1 for ident in GENERATED_LAYOUTS):
+        raise ValueError("Boutique overlays must append both layouts at442/443")
+    for entry, (ident, folder, height) in zip(layouts[441:443], expected):
+        if (entry.get("width"), entry.get("height"), entry.get("blockdata_filepath"), entry.get("border_filepath")) != (
+                11, height, f"data/layouts/{folder}/map.bin", f"data/layouts/{folder}/border.bin"):
+            raise ValueError("Unexpected authored boutique layout")
+    if group not in groups["group_order"] or groups["group_order"].index(group) != 34 or groups[group] != ["OldaleTown_Boutique"] or occurrences != [(34, 0)]:
+        raise ValueError("Boutique map must append at34,0")
+    boutique = json.loads((root / "data/maps/OldaleTown_Boutique/map.json").read_text())
+    if (boutique.get("id"), boutique.get("name"), boutique.get("layout")) != (
+            "MAP_OLDALE_TOWN_BOUTIQUE", "OldaleTown_Boutique", "LAYOUT_OLDALE_TOWN_BOUTIQUE"):
+        raise ValueError("Unexpected authored boutique map")
+    return True
+
+
+def validate_rom_symbols(meta: dict) -> None:
+    missing = [m["folder"] for m in meta["maps"] if m["rom"] is None]
+    missing += [entry["id"] for entry in meta["layouts"] if "name" in entry and entry["rom"] is None]
+    if missing:
+        raise ValueError("gen_recipe: no ROM symbol for %s" % missing[:5])
 
 # Tileset animation frames a model's texels follow (voxel_building_specs.py
 # FOUNTAIN_ANIM: the jet of Rustboro's fountain; MAUVILLE_GYM_GATES: the
@@ -43,9 +82,12 @@ def gba_symbols(nm_tool: str, elf: Path) -> dict[str, int]:
 
 
 def binary_inputs(root: Path) -> list[str]:
+    validate_generated_overlays(root)
     files: list[str] = []
     layouts = json.loads((root / "data/layouts/layouts.json").read_text(encoding="utf-8"))["layouts"]
     for entry in layouts:
+        if entry["id"] in GENERATED_LAYOUTS:
+            continue
         for key in ("blockdata_filepath", "border_filepath"):
             if key in entry:
                 files.append(entry[key])
@@ -64,6 +106,10 @@ def binary_inputs(root: Path) -> list[str]:
                 if (folder / "palettes" / ("%02d.gbapal" % i)).exists():
                     files.append(rel + "/palettes/%02d.gbapal" % i)
     files += [f for f in ANIM_FRAMES if (root / f).exists()]
+    # Catalogue garment cards use the original avatar clothing palette, not
+    # bundled sprite artwork. These bytes are reconstructed from the ROM.
+    files += [path for path in ("graphics/object_events/palettes/brendan.gbapal",
+                               "graphics/object_events/palettes/may.gbapal") if (root / path).exists()]
     # The intro's leaves scene, for scripts/gen_intro_margins.py.
     scene = root / "graphics/intro/scene_1"
     files += [p.relative_to(root).as_posix() for p in
@@ -77,6 +123,7 @@ def binary_inputs(root: Path) -> list[str]:
 
 
 def metadata(root: Path, syms: dict[str, int]) -> dict:
+    validate_generated_overlays(root)
     meta: dict = {}
     text = (root / "src/data/tilesets/metatiles.h").read_text(encoding="utf-8")
     meta["metatiles_h"] = re.findall(r'const u16 (gMetatile\w+)\[\]\s*=\s*INCBIN_U16\("([^"]+)"\)', text)
@@ -91,7 +138,7 @@ def metadata(root: Path, syms: dict[str, int]) -> dict:
     meta["layouts"] = []
     for entry in layouts["layouts"]:
         item = {"id": entry["id"]}
-        if "name" in entry:
+        if "name" in entry and entry["id"] not in GENERATED_LAYOUTS:
             item.update(name=entry["name"], blockdata_filepath=entry["blockdata_filepath"],
                         border_filepath=entry["border_filepath"], rom=syms.get(entry["name"]))
         meta["layouts"].append(item)
@@ -99,6 +146,8 @@ def metadata(root: Path, syms: dict[str, int]) -> dict:
     meta["maps"] = []
     for g, group in enumerate(groups["group_order"]):
         for n, folder in enumerate(groups[group]):
+            if folder in GENERATED_MAPS:
+                continue
             mj = json.loads((root / "data/maps" / folder / "map.json").read_text(encoding="utf-8"))
             meta["maps"].append({"folder": folder, "id": mj["id"], "name": mj["name"],
                                  "group": g, "num": n, "rom": syms.get(mj["name"])})

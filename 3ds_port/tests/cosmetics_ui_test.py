@@ -20,6 +20,8 @@ assert 'memcmp(&now->wardrobe, &shown->wardrobe' in bottom
 # The render path consumes copied art, never disk pointers or allocations.
 draw = function(source, 'DrawWardrobe(const ViewState *s)')
 assert 'CtrAvatarPalette_Apply' in draw
+assert 'Ascii("WARDROBE")' in draw and 'POKEMART WARDROBE' not in draw
+assert 'DrawWardrobeIcon(18, 6)' in draw
 for forbidden in ('ResolveAsset', 'ResolveSprite', 'malloc(', 'ReadRomfs('):
     assert forbidden not in draw
 assert all(';' not in text for text in re.findall(r'"([^"\n]*)"', draw))
@@ -36,6 +38,7 @@ typedef int bool8;
 #define TRUE 1
 #define FALSE 0
 #define SE_SELECT 1
+#define ARRAY_COUNT(a) (sizeof(a) / sizeof((a)[0]))
 #define MODE_FIELD 1
 #define FOCUS_NONE 255
 #define INSIDE_NONE 0
@@ -61,7 +64,13 @@ static int sBoxSearch, sFavoritesOpen, sMapFly, sDexNotes, gSoftResetDisabled;
 static int scriptLocked = 1;
 static u8 sScreen = 3, sFocus = 8, sInside = 2, sOptFocus = 1;
 static int mode = MODE_FIELD, linked, unionRoom, native, whole, artOK = 1;
-static int sForceRedraw, sSwallow, sounds, requests;
+static int sForceRedraw, sSwallow, sounds, requests, iconPixels;
+static u16 PackRgb(unsigned r, unsigned g, unsigned b) { return (r << 8) ^ (g << 4) ^ b; }
+static void FillRect(int x, int y, int w, int h, u16 colour) {
+    assert(x >= 18 && x + w <= 48 && y >= 6 && y + h <= 30);
+    assert(w == 2 && h == 2 && colour);
+    ++iconPixels;
+}
 static u8 status, equipped, display, requested;
 static u32 owned, generation;
 static const char *detail = "Profile offline";
@@ -81,15 +90,17 @@ void CtrCosmetics_Preview(u8 style) { display = style; }
 void CtrCosmetics_ClearPreview(void) { display = equipped; }
 u8 CtrCosmetics_Equip(u8 style) { ++requests; requested = style; status = CTR_COSMETICS_SAVING; return 1; }
 '''
-for name, kind in (('CtrBottom_OpenWardrobe', 'int'), ('CtrBottom_WardrobeIsOpen', 'int'),
+for name, kind in (('CtrBottom_OpenWardrobe', 'int'), ('CtrBottom_OpenWardrobeStyle', 'int'), ('CtrBottom_WardrobeIsOpen', 'int'),
                    ('WardrobeClose', 'void'), ('WardrobeCanEquip', 'bool8'), ('WardrobeSelect', 'void'),
                    ('WardrobeEquip', 'void'), ('WardrobeKeys', 'void'), ('WardrobeTap', 'void'),
-                   ('SnapshotWardrobe', 'void')):
-    fixture += ('static ' if name.startswith('Wardrobe') or name == 'SnapshotWardrobe' else '') + kind + ' ' + function(source, name + '(') + '\n'
+                   ('SnapshotWardrobe', 'void'), ('DrawWardrobeIcon', 'void')):
+    fixture += ('static ' if name.startswith('Wardrobe') or name in ('SnapshotWardrobe', 'DrawWardrobeIcon') else '') + kind + ' ' + function(source, name + '(') + '\n'
 fixture += 'uint16_t ' + function(bottom, 'CtrBottom_FilterKeys(uint16_t held)') + '\n'
 fixture += r'''
 int main(void) {
     ViewState view = {0};
+    DrawWardrobeIcon(18, 6);
+    assert(iconPixels > 50);
     status = CTR_COSMETICS_OFFLINE; equipped = display = 2;
     assert(CtrBottom_OpenWardrobe() && CtrBottom_WardrobeIsOpen());
     assert(!CtrBottom_OpenWardrobe()); /* cannot nest */
@@ -147,6 +158,27 @@ int main(void) {
     assert(CtrBottom_FilterKeys(B_BUTTON) == 0);
     sSwallow = 0; /* normal ProcessKeys release gate on the next released frame */
     assert(CtrBottom_FilterKeys(A_BUTTON) == A_BUTTON);
+    /* Catalogue racks open their own style without requesting an equip. */
+    status = CTR_COSMETICS_READY; equipped = display = 1;
+    int priorRequests = requests;
+    for (unsigned rack = 0; rack < CTR_COSMETICS_COUNT; ++rack) {
+        assert(CtrBottom_OpenWardrobeStyle(rack));
+        assert(sWardrobeChoice == rack && display == rack && equipped == 1);
+        assert(requests == priorRequests);
+        assert(!CtrBottom_OpenWardrobeStyle((rack + 1) % CTR_COSMETICS_COUNT));
+        assert(sWardrobeChoice == rack && display == rack);
+        WardrobeClose();
+        assert(display == equipped && !sWardrobeOpen && requests == priorRequests);
+    }
+    assert(!CtrBottom_OpenWardrobeStyle(CTR_COSMETICS_COUNT));
+    assert(!CtrBottom_OpenWardrobeStyle(256));
+    assert(!CtrBottom_OpenWardrobeStyle(65535));
+    assert(!sWardrobeOpen && display == equipped);
+    artOK = 0; assert(!CtrBottom_OpenWardrobeStyle(2)); artOK = 1;
+    assert(display == equipped && requests == priorRequests);
+    assert(CtrBottom_OpenWardrobe()); /* attendant still defaults to confirmed */
+    assert(sWardrobeChoice == equipped && display == equipped);
+    WardrobeClose();
     assert(sForceRedraw && sounds > 0);
     puts("PASS: Mart modal input, real ownership gates, ack-only equip and prior-view restoration");
 }

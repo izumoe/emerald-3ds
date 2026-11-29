@@ -73,6 +73,17 @@ int CtrBottom_OpenWardrobe(void)
     return 1;
 }
 
+/* Rack interaction: its catalogue style is only a local try-on. Validate
+ * the full script value before narrowing, and leave a busy modal untouched. */
+int CtrBottom_OpenWardrobeStyle(uint16_t style)
+{
+    if (style >= CTR_COSMETICS_COUNT || !CtrBottom_OpenWardrobe())
+        return 0;
+    sWardrobeChoice = (u8)style;
+    CtrCosmetics_Preview(sWardrobeChoice);
+    return 1;
+}
+
 int CtrBottom_WardrobeIsOpen(void)
 {
     return sWardrobeOpen;
@@ -178,6 +189,31 @@ static void SnapshotWardrobe(ViewState *s)
     snprintf(s->wardrobe.detail, sizeof(s->wardrobe.detail), "%s", detail ? detail : "");
 }
 
+/* The boutique's cream hanger and mint tunic, shared with the door sign.
+ * Original 15x12 pixel artwork, drawn at 2x directly into the CPU canvas. */
+static void DrawWardrobeIcon(int x, int y)
+{
+    static const char pixels[12][16] = {
+        "......111......",
+        ".....1...1.....",
+        "........1......",
+        ".......1.......",
+        "......111......",
+        "....1122211....",
+        "..33222222233..",
+        ".3222222222223.",
+        ".3322222222233.",
+        "...322222223...",
+        "...322222223...",
+        "...333333333...",
+    };
+    const u16 colours[] = {0, PackRgb(238, 226, 200), PackRgb(112, 184, 144), PackRgb(36, 77, 68)};
+    for (unsigned py = 0; py < ARRAY_COUNT(pixels); ++py)
+        for (unsigned px = 0; px < 15; ++px)
+            if (pixels[py][px] >= '1' && pixels[py][px] <= '3')
+                FillRect(x + px * 2, y + py * 2, 2, 2, colours[pixels[py][px] - '0']);
+}
+
 static void DrawWardrobe(const ViewState *s)
 {
     static const char *const states[] = {"OFFLINE", "CONNECTING", "READY", "SAVING...", "UNAVAILABLE", "ERROR"};
@@ -185,7 +221,8 @@ static void DrawWardrobe(const ViewState *s)
     u8 text[192];
     u16 palette[16], rgb[16];
     int oy = PlateEx(6, 4, 308, 28, sEmerald, PLATE_STATE_NORMAL, 0, 30, 3, 0);
-    TextIn(Ascii("POKEMART WARDROBE"), 6, oy, 308, 28, &sNormal, 'c', STYLE_WHITE, 8);
+    DrawWardrobeIcon(18, 6);
+    TextIn(Ascii("WARDROBE"), 6, oy, 308, 28, &sNormal, 'c', STYLE_WHITE, 8);
     snprintf(message, sizeof(message), "PROFILE: %s", s->wardrobe.status < ARRAY_COUNT(states)
              ? states[s->wardrobe.status] : "UNAVAILABLE");
     TextIn(Ascii(message), 10, 33, 300, 18, &sSmall, 'l', STYLE_INK, 2);

@@ -455,6 +455,10 @@ verify-video: build/video_decode_test.exe
 .PHONY: verify-online
 verify: verify-online
 verify-online:
+	"$(PYTHON)" tests/map_data_freshness_test.py
+	"$(PYTHON)" tests/boutique_test.py
+	"$(PYTHON)" tests/boutique_geometry_test.py
+	"$(PYTHON)" tests/boutique_catalog_test.py
 	"$(PYTHON)" tests/mart_wardrobe_test.py
 	"$(PYTHON)" tests/cosmetics_test.py
 	"$(PYTHON)" tests/cosmetics_client_test.py

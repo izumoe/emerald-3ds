@@ -1,0 +1,37 @@
+Emerald 3DS: separate Oldale boutique script special and saved-layout migration
+
+--- a/data/specials.inc
++++ b/data/specials.inc
+@@ -592,3 +592,8 @@
+     def_special Port_DeliverPromoGift
+     def_special Port_BeginBoxSearch
+ #endif
++
++#ifdef PORT_BRIDGE
++    def_special Port_OpenBoutiqueWardrobe
++    def_special Port_PreviewBoutiqueStyle
++#endif
+--- a/data/event_scripts.s
++++ b/data/event_scripts.s
+@@ -1058,3 +1058,5 @@
+ 	.include "data/text/frontier_brain.inc"
+ 	.include "data/text/save.inc"
+ 	.include "data/text/birch_speech.inc"
++
++	.include "data/maps/OldaleTown_Boutique/scripts.inc"
+--- a/src/overworld.c
++++ b/src/overworld.c
+@@ -662,6 +662,13 @@
+ static void LoadSaveblockMapHeader(void)
+ {
+     gMapHeader = *Overworld_GetMapHeaderByGroupAndId(gSaveBlock1Ptr->location.mapGroup, gSaveBlock1Ptr->location.mapNum);
++#ifdef PORT_BRIDGE
++    // Older saves inside Oldale Mart still name the shared, unchanged layout.
++    if (gSaveBlock1Ptr->location.mapGroup == MAP_GROUP(MAP_OLDALE_TOWN_MART)
++     && gSaveBlock1Ptr->location.mapNum == MAP_NUM(MAP_OLDALE_TOWN_MART)
++     && gSaveBlock1Ptr->mapLayoutId == LAYOUT_MART)
++        gSaveBlock1Ptr->mapLayoutId = gMapHeader.mapLayoutId;
++#endif
+     gMapHeader.mapLayout = GetMapLayout();
+ }
+ 

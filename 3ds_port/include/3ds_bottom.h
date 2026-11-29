@@ -41,6 +41,10 @@ void CtrBottom_OnResume(void);
  * Returns zero when another native view/modal is active. The caller keeps
  * its script/task locked and polls IsOpen before restoring the clerk menu. */
 int CtrBottom_OpenWardrobe(void);
+/* Open from a catalogue rack with a local preview of style0..3. Invalid
+ * script IDs or a busy view return zero without changing any existing view.
+ * Only the normal EQUIP action can request a confirmed profile change. */
+int CtrBottom_OpenWardrobeStyle(uint16_t style);
 int CtrBottom_WardrobeIsOpen(void);
 
 /* Keys the bottom screen presses on the player's behalf this frame. */

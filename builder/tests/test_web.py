@@ -15,6 +15,7 @@ import zipfile
 import zlib
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve()
 sys.path.insert(0, str(HERE.parents[1]))
@@ -62,10 +63,10 @@ FAILING = '''raise RuntimeError("boom")
 '''
 
 
-def make_voxelgen(root: Path, gen_b: str = GEN_B) -> Path:
+def make_voxelgen(root: Path, gen_b: str = GEN_B, gen_a: str = GEN_A) -> Path:
     scripts = root / "voxelgen" / "scripts"
     scripts.mkdir(parents=True)
-    (scripts / "gen_voxel_regions.py").write_text(GEN_A)
+    (scripts / "gen_voxel_regions.py").write_text(gen_a)
     (scripts / "gen_intro_margins.py").write_text(gen_b)
     (scripts / "shared_state.py").write_text("RUNS = []\n")
     return root / "voxelgen"
@@ -79,10 +80,10 @@ def expected_outputs(data: bytes) -> list[dict]:
 
 
 class RunnerTests(unittest.TestCase):
-    def run_once(self, runner: str, gen_b: str = GEN_B) -> dict:
+    def run_once(self, runner: str, gen_b: str = GEN_B, gen_a: str = GEN_A) -> dict:
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
-            voxelgen = make_voxelgen(tmp / "release", gen_b)
+            voxelgen = make_voxelgen(tmp / "release", gen_b, gen_a)
             tree = tmp / "tree"
             (tree / "data").mkdir(parents=True)
             data = bytes(range(200))
@@ -91,6 +92,17 @@ class RunnerTests(unittest.TestCase):
 
     def test_inprocess_matches_subprocess(self):
         self.assertEqual(self.run_once("inprocess"), self.run_once("subprocess"))
+
+    def test_intro_waits_for_delayed_regions_in_both_runners(self):
+        # Delay writing the producer output so concurrent startup cannot pass
+        # accidentally because regions happened to finish before the reader.
+        delayed = GEN_A.replace('import os, sys', 'import os, sys, time').replace(
+            '    data = open(', '    time.sleep(0.5)\n    data = open(')
+        expected = {"voxel/regions.bin": bytes(value ^ 1 for value in range(200))}
+        expected["stage/leaves.bin"] = expected["voxel/regions.bin"][::-1] + bytes([1])
+        for runner in voxel.RUNNERS:
+            with self.subTest(runner=runner), patch.object(voxel.os, 'cpu_count', return_value=2):
+                self.assertEqual(self.run_once(runner, gen_a=delayed), expected)
 
     def test_inprocess_is_isolated_between_steps_and_runs(self):
         # Each step must start with fresh sibling modules (RUNS has one item),

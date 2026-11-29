@@ -3152,6 +3152,18 @@ MART = [
     piece("wall", [(7, 0, 169, 32)], 32, fill=16, side=MART_WALL_SIDE),
 ]
 
+# Only Oldale has the pilot boutique. Preserve the shared Mart's wall and
+# furniture; split this clone around a real, upright sliding-door opening.
+# The authentic closed door card remains behind voxel_entities.c's dynamic
+# door frames, which replace it during passage. The authored frame/sign is a
+# separate model from voxel_boutique.py, outside the moving leaf's center.
+OLDALE_MART_BOUTIQUE = [dict(pc, alone=True) for pc in MART if pc["name"] != "wall"] + [
+    piece("wall", [(7, 0, 80, 32), (96, 0, 169, 32)], 32, fill=16, side=MART_WALL_SIDE),
+    piece("boutique_door", [(80, 0, 96, 32)], 32, card=True),
+]
+for _oldale_piece in OLDALE_MART_BOUTIQUE:
+    _oldale_piece["alone"] = True
+
 
 def _replace(pieces, names, new):
     """A room like another but for some pieces: `new` stands where the first
@@ -8159,6 +8171,13 @@ SPECS = [
         "name": "mart",
         "interior": {"layout": "LAYOUT_MART", "ground": [0x201], "pieces": MART,
                      "open": MART_OPEN,
+                     "shade": [0x202, 0x204, 0x206, 0x208, 0x20A]},
+    },
+    {
+        "name": "oldale_mart_boutique",
+        "interior": {"layout": "LAYOUT_OLDALE_TOWN_MART_BOUTIQUE", "ground": [0x201],
+                     "pieces": OLDALE_MART_BOUTIQUE, "open": MART_OPEN,
+                     "no_reuse": [(0, 0, 176, 128)],
                      "shade": [0x202, 0x204, 0x206, 0x208, 0x20A]},
     },
     {

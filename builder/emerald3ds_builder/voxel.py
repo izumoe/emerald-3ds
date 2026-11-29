@@ -57,6 +57,8 @@ STEPS = [
 # relief than the release's.
 AFTER = {
     "gen_voxel_relief.py": ("gen_voxel_buildings.py",),
+    # Keep the initial map stage complete before intro-stage generators run.
+    "gen_intro_margins.py": ("gen_voxel_regions.py",),
 }
 
 # What each step makes, for the progress line.
@@ -150,6 +152,9 @@ def run_generators(tree: Path, voxelgen: Path, expected: list[dict], progress=No
         raise BuilderError("The release is incomplete: payload/voxelgen is missing.", code="payload_incomplete")
     port = tree / "3ds_port"
     shutil.copytree(voxelgen, port, dirs_exist_ok=True)
+    boutique = port / "scripts/gen_boutique_maps.py"
+    if boutique.exists():
+        run_step(boutique, ["--tree", str(tree), "--builder"], port)
     (port / "romfs" / "voxel").mkdir(parents=True, exist_ok=True)
     ready = ready or {}
     for rel, data in ready.items():

@@ -28,7 +28,8 @@ def main() -> None:
             out_dir / "connections.inc",
         ]
 
-        if all(p.exists() for p in needed):
+        newest_input = max(map_json.stat().st_mtime_ns, LAYOUTS_JSON.stat().st_mtime_ns)
+        if all(p.exists() and p.stat().st_mtime_ns >= newest_input for p in needed):
             continue
 
         subprocess.check_call(

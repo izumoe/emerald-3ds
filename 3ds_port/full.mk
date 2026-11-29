@@ -68,7 +68,7 @@ FULL_DATA_OBJS += build/root/3ds_script_blob.o build/root/3ds_script_keep.o
 FULL_DATA_OBJS += build/root/3ds_song_blob.o
 BACKEND_SRCS := src/3ds_assets.c src/3ds_map_loader.c src/3ds_compat.c
 BACKEND_SRCS += src/3ds_game_full.c src/3ds_game_bridge.c src/3ds_script_loader.c
-BACKEND_SRCS += src/3ds_presence.c
+BACKEND_SRCS += src/3ds_presence.c src/3ds_boutique.c
 BACKEND_SRCS += src/3ds_bottom_ui.c
 # The Pokédex on the top screen: which Pokémon, its picture and terrain.
 BACKEND_SRCS += src/3ds_dex_top_game.c
@@ -397,8 +397,9 @@ romfs/shaders/voxel.shbin: src/voxel/voxel.v.pica src/voxel/voxel_weather.v.pica
 	@mkdir -p $(dir $@)
 	$(DEVKITPRO)/tools/bin/picasso -o $@ $^
 
+ROMFS_MAP_INPUTS := $(wildcard $(ROOT)/data/layouts/*/map.bin $(ROOT)/data/layouts/*/border.bin)
 build/maps.s build/map_layouts.inc $(ROMFS_MAP_OUT) &: $(SCRIPTS)/gen_map_data.py \
-		$(ROOT)/data/maps.s $(ROOT)/data/layouts/layouts.inc
+		$(ROOT)/data/maps.s $(ROOT)/data/layouts/layouts.inc $(ROMFS_MAP_INPUTS)
 	@mkdir -p build romfs/maps
 	"$(PYTHON)" $(SCRIPTS)/gen_map_data.py --port-dir . --fs-dir romfs
 

@@ -40,6 +40,7 @@ import voxel_fortree  # noqa: E402
 import voxel_victory_bridge  # noqa: E402
 import voxel_victory_1f  # noqa: E402
 import voxel_victory_basements  # noqa: E402
+import voxel_boutique  # noqa: E402
 import voxel_props  # noqa: E402
 import voxel_relief_fixes  # noqa: E402
 import voxel_night
@@ -931,6 +932,9 @@ def reuse_everywhere():
     """The known furniture in every indoor room no spec models."""
     import voxel_cells as vc
     modelled = {s["interior"]["layout"] for s in specs.SPECS if "interior" in s}
+    # This room has an authored furniture set covering its whole map. Its
+    # fallback Mart metatiles must not spawn a second shelf/counter over it.
+    modelled.add(voxel_boutique.ROOM_LAYOUT)
     outdoor = vc.MapEvents().outdoor
     entries = json.load(open(os.path.join(vb.ROOT, "data", "layouts", "layouts.json"),
                              encoding="utf-8"))["layouts"]
@@ -3184,6 +3188,8 @@ def build_models(only=None):
     if not only or only.startswith('victory_b1f_east') or only.startswith('victory_b2f') \
             or 'victory_b1f_east_bridge'.startswith(only) or 'victory_b2f_bridge'.startswith(only):
         models.extend(voxel_victory_basements.build_models(only))
+    if not only or only.startswith('oldale_') or 'oldale_'.startswith(only):
+        models.extend(voxel_boutique.build_models(only))
     return models
 
 
@@ -3621,6 +3627,17 @@ def find_placements(model, layouts_json):
     """
     ref = model.layout
     x, y, w, h = model.spec["rect"]
+    # Authored/explicit placements do not need an art search. In particular,
+    # export compacts texture-only bands to less than the logical rectangle;
+    # a subsequent preview must not index that compacted art as map cells.
+    if "placed" in model.spec:
+        index_of = {e.get("id"): k for k, e in enumerate(layouts_json)}
+        return [(index_of[lid] + 1, px, py, ground, lid, [])
+                for (lid, px, py, ground) in model.spec["placed"]]
+    if "at" in model.spec:
+        index_of = {e.get("id"): k for k, e in enumerate(layouts_json)}
+        return [(index_of[lid] + 1, px, py, OWN_GROUND, lid, [])
+                for (lid, px, py) in model.spec["at"]]
     r0, r1 = model.spec.get("match_rows", (0, h))
     template = [ref.metatile(x + i, y + j) for j in range(h) for i in range(w)]
     # a cell the drawing gives none of the model's pixels (under a stall)
@@ -3633,18 +3650,6 @@ def find_placements(model, layouts_json):
     core.sort(key=lambda c: (c[1], c[0]))
     primary_only = all(template[j * w + i] < vb.NUM_PRIMARY for i, j in core)
     found = []
-    if "placed" in model.spec:
-        # a block of a bridge (voxel_bridge.py): where it was read, and every
-        # block of the road built the same, each on the ground under it
-        index_of = {e.get("id"): k for k, e in enumerate(layouts_json)}
-        return [(index_of[lid] + 1, px, py, ground, lid, [])
-                for (lid, px, py, ground) in model.spec["placed"]]
-    if "at" in model.spec:
-        # found by its tiles (prop_specs): it stands where it was found, on
-        # each cell's own ground
-        index_of = {e.get("id"): k for k, e in enumerate(layouts_json)}
-        return [(index_of[lid] + 1, px, py, OWN_GROUND, lid, [])
-                for (lid, px, py) in model.spec["at"]]
     for index, entry in enumerate(layouts_json):
         if model.spec.get("bare"):
             break       # it stands only where reuse_pieces found it
@@ -4962,6 +4967,15 @@ def verify(models, out, complete=True):
     not built a stale one."""
     failed = False
     for model in models:
+        if model.spec.get('authored_boutique'):
+            # Original authored geometry intentionally differs from the ROM
+            # room drawing; validate its physical/collision contract instead.
+            errors = voxel_boutique.validate_model(model)
+            print('%-22s %4d tris  authored boutique: %s'
+                  % (model.name, model.triangle_count(), 'PASS' if not errors else ', '.join(errors)))
+            if errors:
+                failed = True
+            continue
         if model.spec.get('physical_bridge'):
             # This deck deliberately stands over its original map footprint,
             # so a 45-degree pixel-for-pixel drawing proof cannot apply.
@@ -5002,6 +5016,12 @@ def verify(models, out, complete=True):
             failed = True
     rooms = sorted({m.spec["layout"] for m in models if "interior" in m.spec})
     for lid in rooms:
+        if lid == voxel_boutique.MART_LAYOUT:
+            # The framed hanger sign is original art mounted beside the
+            # authentic door. Individual inherited Mart pieces still pass
+            # their ordinary proofs above; the added sign has its own test.
+            print('room %-28s authored doorway frame/sign, inherited pieces proved above' % lid)
+            continue
         bad = room_check(models, lid, out)
         print("room %-28s composed with the terrain: %d pixel(s) differ from the drawing"
               % (lid, bad))

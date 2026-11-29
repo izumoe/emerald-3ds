@@ -177,6 +177,7 @@ def main() -> int:
             shutil.copytree(src, tree / name, dirs_exist_ok=True,
                             ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "build", "dist"))
     shutil.copy2(ROOT / "upstream.lock", tree / "upstream.lock")
+    run([args.python, tree / "3ds_port/scripts/gen_boutique_maps.py", "--tree", tree])
     print("bootstrap: tree ready at %s" % tree)
 
     if args.make or locale:

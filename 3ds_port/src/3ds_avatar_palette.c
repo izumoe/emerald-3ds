@@ -9,12 +9,10 @@
  * dark cap/eye shades5..8, May's brown hair7/8, white14 or black outline15.
  * Mounts and other game objects must keep their original palette. */
 static const uint16_t sClothing[3][4] = {
-    /* Ocean: blue fabric with lighter turquoise accents. */
-    {RGB555(8,21,26), RGB555(3,13,20), RGB555(16,27,28), RGB555(7,20,23)},
-    /* Sunset: golden trim with warm coral fabric. */
-    {RGB555(31,23,10), RGB555(25,15,5), RGB555(28,12,14), RGB555(21,7,11)},
-    /* Plum: lilac trim and deep berry fabric. */
-    {RGB555(24,17,29), RGB555(16,10,23), RGB555(24,11,22), RGB555(16,6,16)}
+#define CTR_AVATAR_COLORWAY(name,r0,g0,b0,r1,g1,b1,r2,g2,b2,r3,g3,b3) \
+    {RGB555(r0,g0,b0), RGB555(r1,g1,b1), RGB555(r2,g2,b2), RGB555(r3,g3,b3)},
+#include "../assets/voxel/trainer_colorways.inc"
+#undef CTR_AVATAR_COLORWAY
 };
 
 static unsigned FadeComponent(unsigned component, unsigned black, unsigned white)
