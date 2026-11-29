@@ -83,6 +83,15 @@ int main(void)
  g=LocalLink_Generation();assert(LocalLink_SetOnline(0));assert(near.init==2&&net.shutdown==1);
  assert(LocalLink_Generation()!=g);g=LocalLink_Generation();assert(LocalLink_Generation()==g);
  assert(LocalLink_ConfigureOnline(1,"ABCDEFGH",0));assert(received.action==1&&!strcmp(received.code,"ABCDEFGH"));
+ assert(LocalLink_ReservePresence() && LocalLink_PresenceReserved());
+ assert(!LocalLink_ConfigureOnline(0,"",0) && !LocalLink_MyId());
+ g=net.sends;LocalLink_Send(1,"ignored",7);assert(net.sends==g);
+ assert(LocalLink_GetSession()==4 && !LocalLink_GetSessionKind());
+ OnlineLink_StartSession(7);assert(LocalLink_InSession());
+ LocalLink_StartSession(2);assert(net.kind==7);
+ LocalLink_LeaveSession();assert(net.state==1);
+ assert(!LocalLink_SetOnline(0));LocalLink_ReleasePresence();assert(LocalLink_PresenceReserved());
+ LocalLink_LeaveBeforeSleep();LocalLink_ReleasePresence();assert(!LocalLink_PresenceReserved());
  LocalLink_Shutdown();assert(!LocalLink_Enabled());LocalLink_Init();assert(!LocalLink_IsOnline());
  puts("PASS: nearby/online routing, lazy init, busy switch rejection, generations, sleep, config validation");
  return 0;

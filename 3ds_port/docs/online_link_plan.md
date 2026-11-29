@@ -5,6 +5,11 @@ The first release targets private rooms between players using this fork.
 It covers the existing Union Room, Trade Center, Colosseum and minigame
 counters. Shared overworld exploration is outside this plan.
 
+The separate [shared overworld prototype](shared_overworld_plan.md) covers
+seeing other trainers while exploring, its 5,000-connection target and
+40-peer client budget. [Trainer cosmetics](online_cosmetics_plan.md) have
+their own profile, inventory and appearance milestones.
+
 The implementation uses an internet transport built into the port, backed
 by a small relay service. Players use the original activities and game rules,
 with a short room selection step at their existing counters. The first

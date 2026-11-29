@@ -82,7 +82,7 @@ MEDIA_SUFFIXES = {
 }
 TEXT_SUFFIXES = {
     ".c", ".h", ".s", ".inc", ".py", ".md", ".txt", ".toml", ".json", ".yml", ".yaml",
-    ".mk", ".ps1", ".sh", ".cfg", ".ini", ".pica", ".v", ".patch", ".lock", ".spec", "",
+    ".mk", ".ps1", ".sh", ".cfg", ".ini", ".pica", ".v", ".patch", ".lock", ".spec", ".go", ".mod", "",
 }
 LOCAL_PATH = re.compile(
     rb"(?:[A-Za-z]:\\\\?Users\\\\?[^\\\s\"'<>]+|/home/[a-z_][a-z0-9_-]*/|/Users/[A-Za-z0-9._-]+/)")

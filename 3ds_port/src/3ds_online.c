@@ -41,6 +41,10 @@ enum { SESSION_OFF, SESSION_SEARCHING, SESSION_IN, SESSION_FAILED,
 #define SOC_BUFFER_SIZE 0x10000
 
 struct Tx { uint16_t len; uint8_t body[ONLINE_BODY_MAX]; };
+struct PresenceSlot {
+    uint8_t member, hasSnapshot;
+    struct OnlinePresencePeer latest;
+};
 struct OnlineState {
 #ifdef __3DS__
     LightLock lock;
@@ -58,6 +62,8 @@ struct OnlineState {
     char room[ONLINE_CODE_SIZE + 1];
     struct OnlineLinkConfig config;
     struct LocalPeer peers[LOCAL_MAX_PEERS];
+    struct PresenceSlot presencePeers[ONLINE_OVERWORLD_VIEW_MAX];
+    uint8_t presence[ONLINE_PRESENCE_CLIENT_SIZE], presenceValid, presenceDirty;
     struct LocalEvent events[QUEUE_SIZE];
     unsigned eventHead, eventCount;
     struct Tx tx[QUEUE_SIZE];
@@ -109,6 +115,23 @@ static void Pause(void)
 }
 static uint16_t Read16(const uint8_t *p) { return (uint16_t)((p[0] << 8) | p[1]); }
 static void Write16(uint8_t *p, uint16_t n) { p[0] = n >> 8; p[1] = n & 255; }
+static uint32_t Read32(const uint8_t *p)
+{
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+static int SequenceNewer(uint32_t next, uint32_t previous)
+{
+    uint32_t delta = next - previous;
+    return delta && delta < 0x80000000u;
+}
+static int PresenceValid(const uint8_t *data)
+{
+    int32_t x = (int32_t)Read32(data + 8), y = (int32_t)Read32(data + 12);
+    return data[6] <= 15 && data[7] >= 1 && data[7] <= 4
+        && data[16] <= 1 && data[17] <= 4 && data[18] <= 1 && !data[19]
+        && x >= -ONLINE_PRESENCE_COORD_MAX && x <= ONLINE_PRESENCE_COORD_MAX
+        && y >= -ONLINE_PRESENCE_COORD_MAX && y <= ONLINE_PRESENCE_COORD_MAX;
+}
 static int CodeValid(const char *code)
 {
     static const char alphabet[] = ONLINE_LINK_CODE_ALPHABET;
@@ -340,6 +363,14 @@ static struct LocalPeer *Peer(uint16_t id)
         if (sO.peers[i].valid && sO.peers[i].id == id) return &sO.peers[i];
     return NULL;
 }
+static struct PresenceSlot *PresencePeer(uint16_t id)
+{
+    unsigned i;
+    for (i = 0; i < ONLINE_OVERWORLD_VIEW_MAX; i++)
+        if (sO.presencePeers[i].member && sO.presencePeers[i].latest.id == id)
+            return &sO.presencePeers[i];
+    return NULL;
+}
 static int PushEvent(uint8_t type, uint16_t id, const uint8_t *data, uint16_t len)
 {
     struct LocalEvent *ev;
@@ -397,7 +428,18 @@ static int HandleFrame(const uint8_t *body, unsigned len, uint32_t epoch,
     } else if (sO.state != SESSION_IN) ok = 0;
     else if (body[0] == ONLINE_MSG_PEER_JOIN) {
         id = len == 3 ? Read16(body + 1) : 0;
-        if (!id || id == sO.self || Peer(id)) ok = 0;
+        if (sO.kind == ONLINE_ACTIVITY_OVERWORLD) {
+            if (!id || id == sO.self || PresencePeer(id)) ok = 0;
+            else {
+                for (i = 0; i < ONLINE_OVERWORLD_VIEW_MAX && sO.presencePeers[i].member; i++);
+                if (i == ONLINE_OVERWORLD_VIEW_MAX) ok = 0;
+                else {
+                    memset(&sO.presencePeers[i], 0, sizeof(sO.presencePeers[i]));
+                    sO.presencePeers[i].member = 1;
+                    sO.presencePeers[i].latest.id = id;
+                }
+            }
+        } else if (!id || id == sO.self || Peer(id)) ok = 0;
         else {
             for (i = 0; i < LOCAL_MAX_PEERS && sO.peers[i].valid; i++);
             if (i == LOCAL_MAX_PEERS) ok = 0;
@@ -409,8 +451,11 @@ static int HandleFrame(const uint8_t *body, unsigned len, uint32_t epoch,
         }
     } else if (body[0] == ONLINE_MSG_PEER_LEFT) {
         id = len == 3 ? Read16(body + 1) : 0;
-        p = Peer(id);
-        if (!p) ok = 0;
+        if (sO.kind == ONLINE_ACTIVITY_OVERWORLD) {
+            struct PresenceSlot *presence = PresencePeer(id);
+            if (!presence) ok = 0;
+            else memset(presence, 0, sizeof(*presence));
+        } else if (!(p = Peer(id))) ok = 0;
         else {
             p->valid = 0; ok = PushEvent(LOCAL_EV_LEFT, id, NULL, 0);
             ONLINE_LOG("online: peer %u left", id);
@@ -418,7 +463,7 @@ static int HandleFrame(const uint8_t *body, unsigned len, uint32_t epoch,
     } else if (body[0] == ONLINE_MSG_ADVERT) {
         id = len == ONLINE_ADVERT_SERVER_SIZE + 1 ? Read16(body + 1) : 0;
         p = Peer(id);
-        if (!p || body[3] > 1 || (body[4] > 3 && body[4] != 255) || body[5] > 1) ok = 0;
+        if (sO.kind == ONLINE_ACTIVITY_OVERWORLD || !p || body[3] > 1 || (body[4] > 3 && body[4] != 255) || body[5] > 1) ok = 0;
         else {
             p->hosting = body[3]; p->nextSlot = body[4]; p->hasAdvert = body[5];
             memcpy(p->advert, body + 6, LOCAL_ADVERT_SIZE);
@@ -426,8 +471,36 @@ static int HandleFrame(const uint8_t *body, unsigned len, uint32_t epoch,
         }
     } else if (body[0] == ONLINE_MSG_DATA) {
         id = len >= 4 && len <= ONLINE_DATA_MAX + 3 ? Read16(body + 1) : 0;
-        if (!Peer(id)) ok = 0;
+        if (sO.kind == ONLINE_ACTIVITY_OVERWORLD || !Peer(id)) ok = 0;
         else ok = PushEvent(LOCAL_EV_RECV, id, body + 3, len - 3);
+    } else if (body[0] == ONLINE_MSG_PRESENCE_BATCH) {
+        unsigned count = len > 1 ? body[1] : 0, j;
+        struct PresenceSlot *slots[ONLINE_PRESENCE_BATCH_MAX];
+        const uint8_t *snapshots[ONLINE_PRESENCE_BATCH_MAX];
+        if (sO.kind != ONLINE_ACTIVITY_OVERWORLD || !count || count > ONLINE_PRESENCE_BATCH_MAX
+            || len != 2 + count * ONLINE_PRESENCE_SERVER_SIZE) ok = 0;
+        else {
+            /* Validate the complete batch before changing any snapshot. A
+             * malformed tail must not apply its otherwise valid prefix. */
+            for (i = 0; i < count && ok; i++) {
+                const uint8_t *entry = body + 2 + i * ONLINE_PRESENCE_SERVER_SIZE;
+                slots[i] = PresencePeer(Read16(entry));
+                snapshots[i] = entry + 2;
+                if (!slots[i] || !PresenceValid(snapshots[i])) ok = 0;
+                for (j = 0; j < i; j++) if (slots[j] == slots[i]) ok = 0;
+            }
+            if (ok) {
+                uint32_t received = Now();
+                for (i = 0; i < count; i++) {
+                    struct PresenceSlot *presence = slots[i];
+                    if (!presence->hasSnapshot || SequenceNewer(Read32(snapshots[i]), Read32(presence->latest.data))) {
+                        memcpy(presence->latest.data, snapshots[i], ONLINE_PRESENCE_CLIENT_SIZE);
+                        presence->latest.receivedMs = received;
+                        presence->hasSnapshot = 1;
+                    }
+                }
+            }
+        }
     } else ok = 0;
     if (!ok && !*error) *error = sO.fatal ? sO.fatal : ONLINE_LINK_ERROR_PROTOCOL;
     Unlock(); return ok;
@@ -438,9 +511,11 @@ static void EndSession(uint32_t epoch, uint8_t error)
     Lock();
     if (sO.epoch == epoch) {
         sO.eventHead = sO.eventCount = 0;
-        for (i = 0; i < LOCAL_MAX_PEERS; i++)
+        if (sO.kind != ONLINE_ACTIVITY_OVERWORLD) for (i = 0; i < LOCAL_MAX_PEERS; i++)
             if (sO.peers[i].valid) PushEvent(LOCAL_EV_LEFT, sO.peers[i].id, NULL, 0);
         memset(sO.peers, 0, sizeof(sO.peers));
+        memset(sO.presencePeers, 0, sizeof(sO.presencePeers));
+        sO.presenceValid = sO.presenceDirty = 0;
         sO.self = 0; sO.txHead = sO.txCount = 0; sO.advertDirty = 0;
         sO.generation++; sO.room[0] = 0;
         if (sO.quit || sO.leave) { sO.state = SESSION_NONE; sO.error = ONLINE_LINK_ERROR_NONE; }
@@ -514,7 +589,11 @@ static void RunSession(const struct OnlineLinkConfig *cfg, uint8_t kind, uint32_
         uint8_t state;
         Lock();
         state = sO.state;
-        if (state == SESSION_IN && sO.advertDirty) {
+        if (state == SESSION_IN && sO.kind == ONLINE_ACTIVITY_OVERWORLD && sO.presenceDirty) {
+            tx.body[0] = ONLINE_MSG_PRESENCE;
+            memcpy(tx.body + 1, sO.presence, ONLINE_PRESENCE_CLIENT_SIZE);
+            tx.len = ONLINE_PRESENCE_CLIENT_SIZE + 1; sO.presenceDirty = 0; outgoing = 1;
+        } else if (state == SESSION_IN && sO.kind != ONLINE_ACTIVITY_OVERWORLD && sO.advertDirty) {
             tx.body[0] = ONLINE_MSG_ADVERT;
             memcpy(tx.body + 1, sO.advert, ONLINE_ADVERT_CLIENT_SIZE);
             tx.len = ONLINE_ADVERT_CLIENT_SIZE + 1; sO.advertDirty = 0; outgoing = 1;
@@ -633,7 +712,7 @@ int OnlineLink_Configure(const struct OnlineLinkConfig *cfg)
     valid = memchr(cfg->host, 0, sizeof(cfg->host)) && memchr(cfg->serverName, 0, sizeof(cfg->serverName))
         && memchr(cfg->caPath, 0, sizeof(cfg->caPath)) && memchr(cfg->code, 0, sizeof(cfg->code));
     if (!sO.validBuild || !valid || !cfg->port || cfg->action > 1 || cfg->insecureLoopback > 1
-        || cfg->capacity != 2
+        || (cfg->capacity != 2 && cfg->capacity != ONLINE_OVERWORLD_VIEW_MAX)
         || inet_pton(AF_INET, cfg->host, &ip) != 1 || (cfg->action && !CodeValid(cfg->code))
         || (cfg->insecureLoopback && (ntohl(ip.s_addr) >> 24) != 127)
         || (!cfg->insecureLoopback && (!cfg->serverName[0] || !cfg->caPath[0]))) {
@@ -648,11 +727,16 @@ void OnlineLink_StartSession(uint8_t kind)
 {
     if (!sO.ready) return;
     Lock();
-    if (!sO.configured || kind != 2) { sO.error = ONLINE_LINK_ERROR_CONFIG; sO.state = SESSION_FAILED; Unlock(); return; }
+    if (!sO.configured || !((kind == 2 && sO.config.capacity == 2)
+        || (kind == ONLINE_ACTIVITY_OVERWORLD && sO.config.capacity == ONLINE_OVERWORLD_VIEW_MAX))) {
+        sO.error = ONLINE_LINK_ERROR_CONFIG; sO.state = SESSION_FAILED; Unlock(); return;
+    }
     sO.epoch++; sO.generation++; sO.kind = kind;
     sO.self = sO.seenMax = 0; sO.room[0] = 0; sO.error = sO.fatal = sO.leave = 0;
     sO.eventHead = sO.eventCount = sO.txHead = sO.txCount = 0;
     memset(sO.peers, 0, sizeof(sO.peers)); memset(sO.advert, 0, sizeof(sO.advert));
+    memset(sO.presencePeers, 0, sizeof(sO.presencePeers));
+    sO.presenceValid = sO.presenceDirty = 0;
     sO.advertDirty = 1; sO.requested = 1; sO.state = SESSION_SEARCHING;
     Unlock();
 }
@@ -662,6 +746,8 @@ void OnlineLink_LeaveSession(void)
     Lock();
     if (sO.state == SESSION_SEARCHING || sO.state == SESSION_IN) {
         sO.leave = 1;
+        memset(sO.presencePeers, 0, sizeof(sO.presencePeers));
+        sO.presenceValid = sO.presenceDirty = 0;
         if (sO.requested) { sO.requested = 0; sO.state = SESSION_NONE; sO.generation++; }
     }
     Unlock();
@@ -689,6 +775,9 @@ void OnlineLink_SetAdvert(uint8_t hosting, uint8_t slot, const uint8_t *data)
 {
     uint8_t advert[ONLINE_ADVERT_CLIENT_SIZE];
     if (!sO.ready) return;
+    Lock();
+    if (sO.kind == ONLINE_ACTIVITY_OVERWORLD) { Unlock(); return; }
+    Unlock();
     if (hosting > 1 || (slot > 3 && slot != 255)) { Lock(); sO.fatal = ONLINE_LINK_ERROR_PROTOCOL; Unlock(); return; }
     advert[0] = hosting; advert[1] = slot; advert[2] = data != NULL;
     if (data) memcpy(advert + 3, data, LOCAL_ADVERT_SIZE); else memset(advert + 3, 0, LOCAL_ADVERT_SIZE);
@@ -702,6 +791,7 @@ void OnlineLink_Send(uint16_t dest, const void *data, uint32_t len)
     if (!sO.ready) return;
     Lock();
     if (sO.state != SESSION_IN) { Unlock(); return; }
+    if (sO.kind == ONLINE_ACTIVITY_OVERWORLD) { Unlock(); return; }
     if (!data || !len || len > ONLINE_DATA_MAX) { sO.fatal = ONLINE_LINK_ERROR_PROTOCOL; Unlock(); return; }
     if (!Peer(dest)) {
         /* PEER_LEFT can reach the worker before the game consumes its event.
@@ -722,4 +812,30 @@ uint8_t OnlineLink_PollEvent(struct LocalEvent *ev)
     Lock();
     if (sO.eventCount) { *ev = sO.events[sO.eventHead]; sO.eventHead = (sO.eventHead + 1) % QUEUE_SIZE; sO.eventCount--; got = 1; }
     Unlock(); return got;
+}
+uint32_t OnlineLink_Milliseconds(void) { return Now(); }
+int OnlineLink_SetPresence(const uint8_t data[20])
+{
+    int accepted = 0;
+    if (!sO.ready || !data || !PresenceValid(data)) return 0;
+    Lock();
+    if (sO.kind == ONLINE_ACTIVITY_OVERWORLD && !sO.leave && !sO.fatal
+        && (sO.state == SESSION_SEARCHING || sO.state == SESSION_IN)
+        && (!sO.presenceValid || SequenceNewer(Read32(data), Read32(sO.presence)))) {
+        memcpy(sO.presence, data, ONLINE_PRESENCE_CLIENT_SIZE);
+        sO.presenceValid = sO.presenceDirty = 1; accepted = 1;
+    }
+    Unlock(); return accepted;
+}
+int OnlineLink_GetPresence(struct OnlinePresencePeer *out, int max)
+{
+    int n = 0;
+    unsigned i;
+    if (!sO.ready || !out || max <= 0) return 0;
+    Lock();
+    if (sO.kind == ONLINE_ACTIVITY_OVERWORLD && sO.state == SESSION_IN && !sO.leave && !sO.fatal)
+        for (i = 0; i < ONLINE_OVERWORLD_VIEW_MAX && n < max; i++)
+            if (sO.presencePeers[i].member && sO.presencePeers[i].hasSnapshot)
+                out[n++] = sO.presencePeers[i].latest;
+    Unlock(); return n;
 }

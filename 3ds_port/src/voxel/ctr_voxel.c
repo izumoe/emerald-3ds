@@ -115,7 +115,7 @@ typedef struct
 /* Up to 64 ground quads gain 18 vertices at a shadow boundary. Preserve the
  * original structure budget instead of letting refinement evict walls. */
 #define VOXEL_CHUNK_SCRATCH (8192u + 64u * 18u)
-#define VOXEL_SHADOW_RESERVE (VOXEL_SPRITE_SLOTS * VOXEL_CAST_SHADOW_VERTICES)
+#define VOXEL_SHADOW_RESERVE (VOXEL_SPRITE_LOCAL_SLOTS * VOXEL_CAST_SHADOW_VERTICES + VOXEL_PRESENCE_VERTICES)
 #else
 #define VOXEL_CHUNK_SCRATCH 8192u
 #define VOXEL_SHADOW_RESERVE 0u
@@ -148,9 +148,11 @@ typedef struct
  * dense town would leave the player undrawn, which is a far worse failure
  * than a missing wall.
  */
-/* A grass effect can use four quads rather than a single sprite quad. */
-#define VOXEL_SPRITE_RESERVE (VOXEL_SPRITE_SLOTS * 24u + 32u)
-#define VOXEL_REFLECTION_RESERVE (VOXEL_SPRITE_SLOTS * VOXEL_REFLECTION_VERTICES + VOXEL_CLOUD_VERTICES)
+/* Short grass uses four ground patches and at most two facing tufts.
+ * Presence has separate geometry limits: forty riders plus forty mounts
+ * can share eight mount atlas cells without sharing any emitted quads. */
+#define VOXEL_SPRITE_RESERVE (VOXEL_SPRITE_LOCAL_SLOTS * 36u + VOXEL_PRESENCE_VERTICES + 32u)
+#define VOXEL_REFLECTION_RESERVE (VOXEL_SPRITE_LOCAL_SLOTS * VOXEL_REFLECTION_VERTICES + VOXEL_CLOUD_VERTICES)
 #define VOXEL_DYNAMIC_VERTICES (VOXEL_SPRITE_RESERVE + VOXEL_SHADOW_RESERVE + VOXEL_REFLECTION_RESERVE)
 #define VOXEL_SHADOW_FIRST VOXEL_SPRITE_RESERVE
 #define VOXEL_REFLECTION_FIRST (VOXEL_SHADOW_FIRST + VOXEL_SHADOW_RESERVE)

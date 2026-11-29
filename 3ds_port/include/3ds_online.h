@@ -15,7 +15,7 @@ struct OnlineLinkConfig
     char code[9];
     uint16_t port;
     uint8_t action; /* 0 creates a room, 1 joins code */
-    uint8_t capacity; /* must be 2 in the initial implementation */
+    uint8_t capacity; /* battle activity 2: 2; presence activity 7: view limit 40 */
     uint8_t insecureLoopback;
     uint32_t rules;
 };
@@ -54,5 +54,19 @@ void OnlineLink_Send(uint16_t dest, const void *data, uint32_t len);
 uint8_t OnlineLink_PollEvent(struct LocalEvent *ev);
 void OnlineLink_GetRoomCode(char out[9]);
 uint8_t OnlineLink_LastError(void);
+
+/* Shared overworld snapshots are opaque wire data, not game structures.
+ * Only activity 7 accepts them. GetPresence returns the latest snapshot for
+ * each current peer; disconnected peers disappear immediately. */
+struct OnlinePresencePeer
+{
+    uint16_t id;
+    uint8_t data[20];
+    uint32_t receivedMs;
+};
+int OnlineLink_SetPresence(const uint8_t data[20]);
+int OnlineLink_GetPresence(struct OnlinePresencePeer *out, int max);
+/* Same monotonic clock used by OnlinePresencePeer.receivedMs. */
+uint32_t OnlineLink_Milliseconds(void);
 
 #endif

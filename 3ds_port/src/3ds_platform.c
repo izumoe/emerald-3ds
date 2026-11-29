@@ -31,7 +31,10 @@ static void Lifecycle(APT_HookType type, void *parameter)
         LocalLink_LeaveBeforeSleep();
     }
     else if (type == APTHOOK_ONSUSPEND)
+    {
+        if (LocalLink_PresenceReserved()) LocalLink_LeaveBeforeSleep();
         CtrLog_Write(CTR_LOG_BOOT, "suspend/sleep");
+    }
     else if (type == APTHOOK_ONRESTORE || type == APTHOOK_ONWAKEUP)
     {
         if (type == APTHOOK_ONWAKEUP)
@@ -391,7 +394,9 @@ bool CtrPlatform_SoundTick(void)
  */
 static void UpdateHomeAllowed(void)
 {
-    bool allowed = !LocalLink_InSession();
+    /* Social presence can leave and rejoin around HOME. A real RFU battle
+     * or trade still keeps its original uninterrupted-link requirement. */
+    bool allowed = LocalLink_PresenceReserved() || !LocalLink_InSession();
 
     if (allowed != aptIsHomeAllowed())
     {

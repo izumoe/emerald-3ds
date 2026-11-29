@@ -10,6 +10,9 @@
 #include "global.h"
 #include "fieldmap.h"
 #include "main.h"
+#include "overworld.h"
+#include "script.h"
+#include "palette.h"
 #include "sprite.h"
 #include "event_object_movement.h"
 #include "field_player_avatar.h"
@@ -19,6 +22,7 @@
 #include "gba/io_reg.h"
 #include "port_platform.h"
 #include "3ds_log.h"
+#include "3ds_presence.h"
 
 #include "3ds_video.h"
 #include "voxel_building.h"
@@ -30,6 +34,68 @@
 #include "voxel_tree.h"
 #include "voxel_world.h"
 #include "voxel_lighting.h"
+
+extern bool CtrVoxel_CameraPlaying(void);
+extern const u16 gObjectEventPal_Brendan[], gObjectEventPal_May[];
+
+/* Renderer-only avatars. The original 16 ObjectEvents and every game Sprite
+ * remain entirely private to the local simulation. Store only art here;
+ * interpolation and peer ownership belong to the presence transport. */
+#define PRESENCE_GFX_COUNT 3u
+#define PRESENCE_FRAMES 18u
+#define PRESENCE_FRAME_BYTES 512u
+static struct {
+    bool prepared;
+    bool frameValid[2][PRESENCE_GFX_COUNT][PRESENCE_FRAMES];
+    u8 pixels[2][PRESENCE_GFX_COUNT][PRESENCE_FRAMES][PRESENCE_FRAME_BYTES];
+    u8 surf[3][PRESENCE_FRAME_BYTES];
+    u16 palette[2][16];
+} sPresenceArt;
+
+static const unsigned sPresenceGraphics[2][PRESENCE_GFX_COUNT] = {
+    {OBJ_EVENT_GFX_BRENDAN_NORMAL, OBJ_EVENT_GFX_BRENDAN_MACH_BIKE, OBJ_EVENT_GFX_BRENDAN_SURFING},
+    {OBJ_EVENT_GFX_MAY_NORMAL, OBJ_EVENT_GFX_MAY_MACH_BIKE, OBJ_EVENT_GFX_MAY_SURFING}
+};
+
+void VoxelEntities_PreloadPresence(void)
+{
+    if (sPresenceArt.prepared) return;
+    for (unsigned sex = 0; sex < 2; ++sex)
+    {
+        const void *palette = Port_ResolveAssetPointerSized(sex ? gObjectEventPal_May : gObjectEventPal_Brendan, 32);
+        if (palette == NULL) return;
+        memcpy(sPresenceArt.palette[sex], palette, 32);
+        for (unsigned kind = 0; kind < PRESENCE_GFX_COUNT; ++kind)
+        {
+            const struct ObjectEventGraphicsInfo *info = GetObjectEventGraphicsInfo(sPresenceGraphics[sex][kind]);
+            unsigned bytes = (unsigned)info->width * info->height / 2;
+            unsigned frames = kind == 0 ? 18 : 9;
+            if (!info->images || bytes > PRESENCE_FRAME_BYTES) return;
+            for (unsigned frame = 0; frame < frames; ++frame)
+            {
+                const struct SpriteFrameImage *image = &info->images[frame];
+                u32 size = Port_GetSpriteFrameSize(image->data, image->size);
+                const void *source = size >= bytes ? Port_ResolveSpriteFramePointer(image->data, size, image->offset) : NULL;
+                if (source == NULL) return;
+                memcpy(sPresenceArt.pixels[sex][kind][frame], source, bytes);
+                sPresenceArt.frameValid[sex][kind][frame] = true;
+            }
+        }
+    }
+    {
+        const struct SpriteTemplate *surf = gFieldEffectObjectTemplatePointers[FLDEFFOBJ_SURF_BLOB];
+        if (!surf || !surf->images) return;
+        for (unsigned frame = 0; frame < 3; ++frame)
+        {
+            const struct SpriteFrameImage *image = &surf->images[frame];
+            u32 size = Port_GetSpriteFrameSize(image->data, image->size);
+            const void *source = size >= PRESENCE_FRAME_BYTES ? Port_ResolveSpriteFramePointer(image->data, size, image->offset) : NULL;
+            if (!source) return;
+            memcpy(sPresenceArt.surf[frame], source, PRESENCE_FRAME_BYTES);
+        }
+    }
+    sPresenceArt.prepared = true;
+}
 
 /* 16 pixels of sprite is one world tile, as in the reference renderer. */
 #define VOXEL_PIXELS_PER_TILE 16.0f
@@ -212,6 +278,40 @@ static bool GetObjectWorldPos(const struct ObjectEvent *obj, const struct Sprite
     return true;
 }
 
+bool VoxelEntities_CapturePresence(struct CtrPresenceState *state)
+{
+    const struct ObjectEvent *obj;
+    const struct Sprite *sprite;
+    float x, z;
+    bool moving;
+    if (state == NULL) return false;
+    memset(state, 0, sizeof(*state));
+    if (!gSaveBlock1Ptr || !gSaveBlock2Ptr) return false;
+    state->mapGroup = gSaveBlock1Ptr->location.mapGroup;
+    state->mapNum = gSaveBlock1Ptr->location.mapNum;
+    if (gPlayerAvatar.objectEventId >= OBJECT_EVENTS_COUNT) return false;
+    obj = &gObjectEvents[gPlayerAvatar.objectEventId];
+    if (!obj->active || obj->spriteId >= MAX_SPRITES) return false;
+    sprite = &gSprites[obj->spriteId];
+    GetObjectWorldPos(obj, sprite, &x, &z);
+    /* Exactly the same interpolation as local cards, before their visual
+     * quarter-tile offset and terrain/deck transform. Never send a camera
+     * position, screen coordinate or a connected-map origin. */
+    state->xQ8 = (int32_t)lroundf(x * 256.0f);
+    state->yQ8 = (int32_t)lroundf((z - VOXEL_ENTITY_SOUTH_OFFSET) * 256.0f);
+    state->elevation = obj->currentElevation;
+    state->facing = obj->facingDirection >= DIR_SOUTH && obj->facingDirection <= DIR_EAST ? obj->facingDirection : DIR_SOUTH;
+    state->avatar = gSaveBlock2Ptr->playerGender == FEMALE ? 1 : 0;
+    moving = obj->previousCoords.x != obj->currentCoords.x || obj->previousCoords.y != obj->currentCoords.y;
+    state->motion = !moving ? 0 : (gPlayerAvatar.flags & PLAYER_AVATAR_FLAG_DASH) ? 2 : 1;
+    if (gPlayerAvatar.flags & (PLAYER_AVATAR_FLAG_MACH_BIKE | PLAYER_AVATAR_FLAG_ACRO_BIKE)) state->motion = 3;
+    if (gPlayerAvatar.flags & PLAYER_AVATAR_FLAG_SURFING) state->motion = 4;
+    state->visible = gMain.callback2 == CB2_Overworld && !gMain.inBattle
+        && !obj->invisible && sprite->coordOffsetEnabled && !gPaletteFade.active
+        && !ScriptContext_IsEnabled() && !ArePlayerFieldControlsLocked() && !CtrVoxel_CameraPlaying();
+    return true;
+}
+
 /*
  * How high a bridge's deck lifts an object standing at world (x, z) of its
  * tile: the Seaside Cycling Road (voxel_bridge.py) carries whoever is up at
@@ -369,6 +469,22 @@ static u32 GatherSource(const struct Sprite *sprite, int w, int h, bool color256
     return written;
 }
 
+/* Original sprites keep their 64x64 cells in the top half. Remote player
+ * art is at most 32x32, so forty cards take ten 64x64 cells in the lower
+ * half without requiring a 1024-high texture. */
+static unsigned AtlasX(unsigned index)
+{
+    return index < VOXEL_PRESENCE_FIRST_SLOT
+        ? (index % VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM
+        : ((index - VOXEL_PRESENCE_FIRST_SLOT) % 16u) * 32u;
+}
+static unsigned AtlasY(unsigned index)
+{
+    return index < VOXEL_PRESENCE_FIRST_SLOT
+        ? (index / VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM
+        : 256u + ((index - VOXEL_PRESENCE_FIRST_SLOT) / 16u) * 32u;
+}
+
 /* The atlas texel of the 8x8 block (bx, by), a block of 64 in Morton order. */
 static uint16_t *AtlasBlock(uint16_t *atlas, unsigned bx, unsigned by)
 {
@@ -386,8 +502,8 @@ static void DecodeSlot(VoxelSpriteSlot *slot, unsigned index, uint16_t *atlas)
 {
     static uint8_t morton[64];
     static bool mortonReady;
-    unsigned baseX = (index % VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM;
-    unsigned baseY = (index / VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM;
+    unsigned baseX = AtlasX(index);
+    unsigned baseY = AtlasY(index);
     unsigned bytesPerTile = slot->color256 ? 64u : 32u, colours = slot->color256 ? 256u : 16u;
     int tilesX = slot->width / 8, tilesY = slot->height / 8;
     /* Clearing only what was drawn before, union the new extent, keeps a
@@ -873,8 +989,8 @@ static void EmitBillboard(VoxelBuilder *builder, const VoxelSpriteSlot *slot, un
                           float cx, float cz, float offX, float offZ, float rise, float deck, float deckShift,
                           float rightX, float rightZ, float stretch, float shade, float scale)
 {
-    unsigned baseX = (index % VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM;
-    unsigned baseY = (index / VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM;
+    unsigned baseX = AtlasX(index);
+    unsigned baseY = AtlasY(index);
     float u0 = baseX / (float)VOXEL_SPRITE_ATLAS_W;
     float u1 = (baseX + slot->atlasWidth) / (float)VOXEL_SPRITE_ATLAS_W;
     int rows = VisibleRows(slot);
@@ -915,8 +1031,8 @@ static void EmitBillboard(VoxelBuilder *builder, const VoxelSpriteSlot *slot, un
 static void EmitDecal(VoxelBuilder *builder, const VoxelSpriteSlot *slot, unsigned index,
                       float cx, float cz, float lift, float shade)
 {
-    unsigned baseX = (index % VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM;
-    unsigned baseY = (index / VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM;
+    unsigned baseX = AtlasX(index);
+    unsigned baseY = AtlasY(index);
     float u0 = baseX / (float)VOXEL_SPRITE_ATLAS_W;
     float u1 = (baseX + slot->atlasWidth) / (float)VOXEL_SPRITE_ATLAS_W;
     float v0 = 1.0f - baseY / (float)VOXEL_SPRITE_ATLAS_H;
@@ -940,8 +1056,8 @@ static void EmitShortGrassRustle(VoxelBuilder *builder, const VoxelSpriteSlot *s
                                  float cx, float cz, float shade, const struct Sprite *sprite,
                                  float rightX, float rightZ, float towardX, float towardZ, float stretch)
 {
-    unsigned baseX = (index % VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM;
-    unsigned baseY = (index / VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM;
+    unsigned baseX = AtlasX(index);
+    unsigned baseY = AtlasY(index);
     float w = slot->width / VOXEL_PIXELS_PER_TILE;
     float h = slot->height / VOXEL_PIXELS_PER_TILE;
     float y = VoxelRelief_LiftAt(cx, cz) + VOXEL_DECAL_LIFT;
@@ -1220,8 +1336,8 @@ static void EmitCastShadow(VoxelBuilder *shadows, const VoxelSpriteSlot *slot, u
 {
     if (gVoxelSun.strength == 0.0f)
         return;
-    unsigned baseX = (index % VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM;
-    unsigned baseY = (index / VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM;
+    unsigned baseX = AtlasX(index);
+    unsigned baseY = AtlasY(index);
     float u0 = baseX / (float)VOXEL_SPRITE_ATLAS_W;
     float u1 = (baseX + slot->atlasWidth) / (float)VOXEL_SPRITE_ATLAS_W;
     /* The rows the card shows (VisibleRows), from the feet: they meet their
@@ -1273,8 +1389,8 @@ static void EmitDecalShadow(VoxelBuilder *shadows, const VoxelSpriteSlot *slot, 
 {
     if (gVoxelSun.strength == 0.0f)
         return;
-    unsigned baseX = (index % VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM;
-    unsigned baseY = (index / VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM;
+    unsigned baseX = AtlasX(index);
+    unsigned baseY = AtlasY(index);
     float u0 = baseX / (float)VOXEL_SPRITE_ATLAS_W;
     float u1 = (baseX + slot->atlasWidth) / (float)VOXEL_SPRITE_ATLAS_W;
     float v0 = 1.0f - baseY / (float)VOXEL_SPRITE_ATLAS_H;
@@ -1333,8 +1449,8 @@ static void EmitReflection(VoxelBuilder *reflections, const VoxelSpriteSlot *slo
                            unsigned index, float worldX, float worldZ,
                            float rightX, float rightZ, float stretch)
 {
-    unsigned baseX = (index % VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM;
-    unsigned baseY = (index / VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM;
+    unsigned baseX = AtlasX(index);
+    unsigned baseY = AtlasY(index);
     float u0 = baseX / (float)VOXEL_SPRITE_ATLAS_W;
     float u1 = (baseX + slot->atlasWidth) / (float)VOXEL_SPRITE_ATLAS_W;
     float v0 = 1.0f - baseY / (float)VOXEL_SPRITE_ATLAS_H;
@@ -1394,8 +1510,8 @@ static void EmitCloudPiece(VoxelBuilder *reflections, const VoxelSpriteSlot *slo
                            float left, float top, float x0, float z0, float x1, float z1,
                            float y, float shift)
 {
-    unsigned baseX = (index % VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM;
-    unsigned baseY = (index / VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM;
+    unsigned baseX = AtlasX(index);
+    unsigned baseY = AtlasY(index);
     float width = slot->width / VOXEL_PIXELS_PER_TILE, height = slot->height / VOXEL_PIXELS_PER_TILE;
     float u0, u1, v0, v1;
 
@@ -1517,7 +1633,7 @@ static void EmitClouds(VoxelBuilder *reflections, const VoxelSpriteSlot *slot, u
 bool8 CtrSprite_IsVoxelWeather(const struct Sprite *sprite);   /* sprite.c */
 bool8 CtrSprite_IsVoxelCloud(const struct Sprite *sprite);     /* sprite.c */
 
-#define VOXEL_EFFECTS_MAX VOXEL_SPRITE_SLOTS
+#define VOXEL_EFFECTS_MAX VOXEL_SPRITE_LOCAL_SLOTS
 /* How far an effect card sits in front of or behind the object it belongs to. */
 #define VOXEL_EFFECT_DEPTH 0.04f
 /* The surf mon lies on the water (the GBA draws it from above, an oval) and
@@ -1650,6 +1766,130 @@ static int EffectOwner(const struct Sprite *sprite, const VoxelObjectCard *objec
     return best;
 }
 
+static bool RefreshPresencePixels(unsigned index, unsigned width, unsigned height,
+                                  const u8 *pixels, const u16 *palette, bool flipX, bool flipY,
+                                  int footPad, uint16_t *atlas)
+{
+    VoxelSpriteSlot *slot = &sSlots[index];
+    unsigned bytes = width * height / 2;
+    if (!width || !height || width > 32 || height > 32 || (width & 7) || (height & 7)) return false;
+    if (slot->valid && slot->width == (int)width && slot->height == (int)height
+        && slot->flipX == flipX && slot->flipY == flipY && slot->sourceBytes == bytes
+        && memcmp(slot->source, pixels, bytes) == 0 && memcmp(slot->palette, palette, 32) == 0)
+        return false;
+    slot->valid = true;
+    slot->width = slot->atlasWidth = width;
+    slot->height = height;
+    slot->color256 = false;
+    slot->flipX = flipX;
+    slot->flipY = flipY;
+    slot->sourceBytes = bytes;
+    slot->paletteBytes = 32;
+    slot->footPad = footPad;
+    memcpy(slot->source, pixels, bytes);
+    memcpy(slot->palette, palette, 32);
+    DecodeSlot(slot, index, atlas);
+    return true;
+}
+
+static bool RefreshPresenceSlot(unsigned index, const CtrPresencePeer *peer, uint16_t *atlas)
+{
+    const CtrPresenceState *state = &peer->state;
+    unsigned sex = state->avatar, kind = state->motion == 3 ? 1 : state->motion == 4 ? 2 : 0;
+    unsigned direction, anim, phase, frame, bytes;
+    const struct ObjectEventGraphicsInfo *info;
+    const union AnimCmd *cmd;
+    if (sex > 1 || state->facing < DIR_SOUTH || state->facing > DIR_EAST || state->motion > 4) return false;
+    info = GetObjectEventGraphicsInfo(sPresenceGraphics[sex][kind]);
+    if (!info->anims || !info->images || info->width > 32 || info->height > 32) return false;
+    direction = VoxelSprite_RelativeDirection(state->facing - DIR_SOUTH, sViewQuadrant);
+    anim = direction;
+    phase = 0;
+    if (state->motion != 0)
+    {
+        anim = (state->motion == 2 ? ANIM_RUN_SOUTH : ANIM_STD_GO_SOUTH) + direction;
+        /* Two steps per animation cycle: use travelled tile phase rather
+         * than time, so a stopped interpolated avatar never walks in place. */
+        phase = ((unsigned)floorf((fabsf(peer->x) + fabsf(peer->y)) * 2.0f)) & 3u;
+    }
+    cmd = &info->anims[anim][phase];
+    if (cmd->type < 0) return false;
+    frame = cmd->frame.imageValue;
+    if (frame >= PRESENCE_FRAMES || !sPresenceArt.frameValid[sex][kind][frame]) return false;
+    bytes = (unsigned)info->width * info->height / 2;
+    if (bytes > PRESENCE_FRAME_BYTES) return false;
+    return RefreshPresencePixels(index, info->width, info->height,
+        sPresenceArt.pixels[sex][kind][frame], sPresenceArt.palette[sex], cmd->frame.hFlip, cmd->frame.vFlip,
+        FootPadOf(sPresenceArt.pixels[sex][kind][0], info->width, info->height), atlas);
+}
+
+static unsigned EmitPresence(VoxelBuilder *builder, uint16_t *atlas, const VoxelCamera *camera,
+                              VoxelBuilder *shadows, float rightX, float rightZ, float stretch)
+{
+    static CtrPresencePeer peers[VOXEL_PRESENCE_SLOTS];
+    CtrPresenceState local;
+    unsigned updates = 0;
+    int count;
+    if (!CtrPresence_Active() || !sPresenceArt.prepared
+        || !VoxelEntities_CapturePresence(&local) || !local.visible) return 0;
+    count = CtrPresence_GetPeers(peers, VOXEL_PRESENCE_SLOTS);
+    if (count > (int)VOXEL_PRESENCE_SLOTS) count = VOXEL_PRESENCE_SLOTS;
+    for (int i = 0; i < count; ++i)
+    {
+        const CtrPresencePeer *peer = &peers[i];
+        const CtrPresenceState *state = &peer->state;
+        const VoxelMapInstance *inst;
+        struct ObjectEvent placement = {0};
+        unsigned slot = VOXEL_PRESENCE_FIRST_SLOT + (unsigned)i;
+        float x = peer->x, z = peer->y + VOXEL_ENTITY_SOUTH_OFFSET;
+        float deck, deckShift, shade = 1.0f;
+        float rise = state->motion == 4 ? VOXEL_SURF_SEAT : 0.0f;
+        if (!state->visible || state->mapGroup != local.mapGroup || state->mapNum != local.mapNum
+            || !isfinite(x) || !isfinite(z)) continue;
+        /* Same map-local origin and foot anchor as a local ObjectEvent. */
+        if (VoxelWorld_InstanceCount() > 0)
+        {
+            x += VoxelWorld_Instance(0)->originX;
+            z += VoxelWorld_Instance(0)->originY;
+        }
+        if (fabsf(x - camera->targetX) > 24.0f || fabsf(z - camera->targetZ) > 24.0f) continue;
+        if (state->avatar > 1 || state->motion > 4 || state->facing < DIR_SOUTH || state->facing > DIR_EAST) continue;
+        if (RefreshPresenceSlot(slot, peer, atlas)) ++updates;
+        if (!sSlots[slot].valid) continue;
+        placement.currentElevation = state->elevation;
+        deck = ObjectDeck(&placement, x, z, &deckShift);
+        inst = VoxelWorld_GetInstanceAt((int)floorf(x + 0.5f), (int)floorf(z + 0.5f));
+#if CTR_VOXEL_LIGHTING
+        if (inst != NULL && !inst->indoor)
+        {
+            float cx = x + 0.5f, cz = z + 0.5f;
+            shade = VoxelLighting_SampleAlone(cx, VoxelRelief_LiftAt(cx, cz) + 0.75f + deck,
+                                              cz + VoxelRelief_ShiftAt(cx, cz) + deckShift);
+            if (shadows != NULL)
+                EmitCastShadow(shadows, &sSlots[slot], slot, x, z, rightX, rightZ, stretch, shade, rise, deck, deckShift);
+        }
+#else
+        (void)inst; (void)shadows;
+#endif
+        if (state->motion == 4)
+        {
+            unsigned direction = state->facing - DIR_SOUTH;
+            unsigned mount = VOXEL_PRESENCE_SURF_FIRST_SLOT + state->avatar * 4u + direction;
+            unsigned frame = direction > 2 ? 2 : direction;
+            if (RefreshPresencePixels(mount, 32, 32, sPresenceArt.surf[frame],
+                sPresenceArt.palette[state->avatar], direction == 3, false, 0, atlas)) ++updates;
+            EmitDecal(builder, &sSlots[mount], mount, x + 0.5f, z + 0.5f, 0, shade);
+#if CTR_VOXEL_LIGHTING
+            if (shadows != NULL && inst != NULL && !inst->indoor)
+                EmitDecalShadow(shadows, &sSlots[mount], mount, x + 0.5f, z + 0.5f, VOXEL_SURF_BODY, shade);
+#endif
+        }
+        EmitBillboard(builder, &sSlots[slot], slot, x + 0.5f, z + 0.5f,
+                      0, 0, rise, deck, deckShift, rightX, rightZ, stretch, shade, 1.0f);
+    }
+    return updates;
+}
+
 unsigned VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas, const VoxelCamera *camera,
                             VoxelBuilder *shadows, VoxelBuilder *reflections)
 {
@@ -1699,6 +1939,9 @@ unsigned VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas, const VoxelC
     (void)shadows;
 #endif
     sViewQuadrant = VoxelSprite_Quadrant(camera->yaw, sViewQuadrant);
+    /* Reserved renderer-only cells never compete with local field effects. */
+    for (unsigned i = VOXEL_PRESENCE_FIRST_SLOT; i < VOXEL_SPRITE_SLOTS; ++i)
+        claimed[i] = true;
     memset(objectSprite, 0, sizeof(objectSprite));
     for (unsigned i = 0; i < OBJECT_EVENTS_COUNT; ++i)
     {
@@ -2120,5 +2363,5 @@ unsigned VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas, const VoxelC
                           reference->shade, SpriteScale(sprite));
         }
     }
-    return updates;
+    return updates + EmitPresence(builder, atlas, camera, shadows, rightX, rightZ, stretch);
 }

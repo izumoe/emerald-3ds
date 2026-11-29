@@ -16,7 +16,7 @@ extern FILE *CtrFs_OpenData(const char *path, const char *mode);
 #define LINK_DATA_DIR CTR_DATA_DIR
 #endif
 
-static uint8_t sOnline, sInitialized, sConfigError;
+static uint8_t sOnline, sInitialized, sConfigError, sPresence;
 static uint32_t sGeneration = 1, sObservedGeneration;
 
 static uint32_t BackendGeneration(void)
@@ -51,6 +51,7 @@ void LocalLink_Shutdown(void)
     if (sOnline) OnlineLink_Shutdown(); else NearbyLink_Shutdown();
     if (sOnline ? OnlineLink_Enabled() : NearbyLink_Enabled()) return;
     sInitialized = 0;
+    sPresence = 0;
     ++sGeneration;
 }
 
@@ -60,6 +61,7 @@ int LocalLink_SetOnline(uint8_t on)
     on = on != 0;
     if (!sInitialized) LocalLink_Init();
     if (on == sOnline) return sInitialized != 0;
+    if (sPresence) return 0;
     if (LocalLink_InSession()) return 0;
     if (on && !ReadBuildId(build)) { sConfigError = 1; return 0; }
     if (sOnline)
@@ -82,9 +84,24 @@ int LocalLink_SetOnline(uint8_t on)
 
 uint8_t LocalLink_IsOnline(void) { return sOnline; }
 
+int LocalLink_ReservePresence(void)
+{
+    if (sPresence || LocalLink_InSession() || !LocalLink_SetOnline(1)) return 0;
+    sConfigError = 0;
+    sPresence = 1;
+    ++sGeneration;
+    return 1;
+}
+void LocalLink_ReleasePresence(void)
+{
+    if (sPresence && !OnlineLink_InSession()) { sPresence = 0; ++sGeneration; }
+}
+uint8_t LocalLink_PresenceReserved(void) { return sPresence; }
+
 int LocalLink_ConfigureOnline(uint8_t action, const char *code, uint32_t rules)
 {
     struct OnlineLinkConfig config;
+    if (sPresence) return 0;
     FILE *file = CtrFs_OpenData("online.ini", "r");
     int ok = OnlineLink_ReadConfig(file, LINK_DATA_DIR, &config);
     if (file) fclose(file);
@@ -135,7 +152,7 @@ const char *LocalLink_OnlineErrorText(void)
 }
 
 uint8_t LocalLink_Enabled(void) { return sOnline ? OnlineLink_Enabled() : NearbyLink_Enabled(); }
-uint16_t LocalLink_MyId(void) { return sOnline ? OnlineLink_MyId() : NearbyLink_MyId(); }
+uint16_t LocalLink_MyId(void) { return sPresence ? 0 : sOnline ? OnlineLink_MyId() : NearbyLink_MyId(); }
 uint32_t LocalLink_Milliseconds(void)
 {
 #ifdef CTR_LINK_HOST_TEST
@@ -153,26 +170,32 @@ uint32_t LocalLink_Generation(void)
 }
 void LocalLink_SetAdvert(uint8_t hosting, uint8_t nextSlot, const uint8_t *data)
 {
+    if (sPresence) return;
     if (sOnline) OnlineLink_SetAdvert(hosting, nextSlot, data); else NearbyLink_SetAdvert(hosting, nextSlot, data);
 }
 int LocalLink_GetPeers(struct LocalPeer *out, int max)
 {
+    if (sPresence) return 0;
     return sOnline ? OnlineLink_GetPeers(out, max) : NearbyLink_GetPeers(out, max);
 }
 void LocalLink_Send(uint16_t dest, const void *data, uint32_t len)
 {
+    if (sPresence) return;
     if (sOnline) OnlineLink_Send(dest, data, len); else NearbyLink_Send(dest, data, len);
 }
 uint8_t LocalLink_PollEvent(struct LocalEvent *ev)
 {
+    if (sPresence) return 0;
     return sOnline ? OnlineLink_PollEvent(ev) : NearbyLink_PollEvent(ev);
 }
 void LocalLink_StartSession(uint8_t kind)
 {
+    if (sPresence) return;
     if (sOnline) OnlineLink_StartSession(kind); else NearbyLink_StartSession(kind);
 }
 void LocalLink_LeaveSession(void)
 {
+    if (sPresence) return;
     if (sOnline) OnlineLink_LeaveSession(); else NearbyLink_LeaveSession();
 }
 void LocalLink_LeaveBeforeSleep(void)
@@ -193,10 +216,12 @@ void LocalLink_AfterWake(void)
 }
 uint8_t LocalLink_GetSession(void)
 {
+    if (sPresence) return 4; /* LOCAL_SESSION_NONE: no RFU session */
     return sOnline ? OnlineLink_GetSession() : NearbyLink_GetSession();
 }
 uint8_t LocalLink_GetSessionKind(void)
 {
+    if (sPresence) return 0;
     return sOnline ? OnlineLink_GetSessionKind() : NearbyLink_GetSessionKind();
 }
 uint8_t LocalLink_InSession(void)

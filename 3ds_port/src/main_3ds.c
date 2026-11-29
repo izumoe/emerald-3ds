@@ -6,8 +6,17 @@
 #include "3ds_video.h"
 /* libctru's supported heap override. Citro3D flushes the entire linear heap
  * at FrameEnd(0); the default 32 MiB needlessly penalizes Old 3DS. The tile
- * atlas, geometry and command buffers and LCD buffers fit within 8 MiB. */
+ * atlas, geometry and command buffers and LCD buffers use 8 MiB on smaller
+ * systems. Larger application budgets reserve another MiB below for remote
+ * avatars and the existing stereo held-screen snapshots. */
 uint32_t __ctru_linear_heap_size = 8 * 1024 * 1024;
+
+static u32 LinearHeapForBudget(u32 requested, u32 remaining)
+{
+    if (requested == 8u * 1024u * 1024u && remaining >= 96u * 1024u * 1024u)
+        return 9u * 1024u * 1024u;
+    return requested;
+}
 
 /*
  * libctru's own __system_allocateHeaps, except that the application heap is
@@ -34,6 +43,7 @@ void __system_allocateHeaps(void)
         svcCloseHandle(limit);
     }
     remaining = (u32)(max - used) & ~0xFFFu;
+    __ctru_linear_heap_size = LinearHeapForBudget(__ctru_linear_heap_size, remaining);
     if (__ctru_linear_heap_size == 0)
         __ctru_linear_heap_size = (remaining / 2) & ~0xFFFu;
     if (__ctru_linear_heap_size >= remaining)

@@ -51,6 +51,11 @@ void LocalLink_Shutdown(void);
 /* Change backend only while idle. Nearby is the default at application start. */
 int LocalLink_SetOnline(uint8_t on);
 uint8_t LocalLink_IsOnline(void);
+/* Exclusive ownership of the native online worker for world presence. RFU
+ * traffic remains dormant until presence releases its idle connection. */
+int LocalLink_ReservePresence(void);
+void LocalLink_ReleasePresence(void);
+uint8_t LocalLink_PresenceReserved(void);
 int LocalLink_ConfigureOnline(uint8_t action, const char *code, uint32_t rules);
 void LocalLink_GetOnlineRoomCode(char out[9]);
 int LocalLink_OnlineError(void);

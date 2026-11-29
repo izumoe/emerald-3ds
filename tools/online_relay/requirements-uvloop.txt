@@ -1,0 +1,3 @@
+# Optional relay-server event loop on platforms supported by uvloop.
+# Native3DS clients do not use this dependency. Upstream licence: MIT.
+uvloop==0.23.0

@@ -5,8 +5,9 @@
  * Each frame is u16 body_length, u8 type, payload; body_length includes type.
  * No C structs are copied onto the wire. Maximum body_length: 256.
  *
- * Client HELLO: version:u8, action:u8 (0=create,1=join), activity:u8 (0..6),
- * capacity:u8 (2..5), build_id:32 bytes, gameplay_rules:u32, room_code:8 bytes.
+ * Client HELLO: version:u8, action:u8 (0=create,1=join), activity:u8 (0..7),
+ * capacity:u8 (2..5 for RFU; requested view40 for activity7 shared overworld),
+ * build_id:32 bytes, gameplay_rules:u32, room_code:8 bytes.
  * CREATE uses eight zero bytes for room_code; JOIN uses eight uppercase
  * characters from ABCDEFGHJKLMNPQRSTUVWXYZ23456789. Capacity must match.
  * Server WELCOME: self_id:u16, host_id:u16, room_code:8 bytes.
@@ -21,6 +22,21 @@
  * Server ERROR: reason:u8, followed by connection closure.
  * PING / PONG: empty. Either side answers PING with PONG.
  * Client LEAVE: empty, followed by connection closure.
+ * Client PRESENCE (activity7 only): sequence:u32, map_group:u8, map_num:u8,
+ * elevation:u8 (0..15), facing:u8 (1..4), x:i32, y:i32 (signed Q8 tiles),
+ * avatar:u8 (0 male,1 female), motion:u8 (0 idle,1 walk,2 run,3 bike,4 surf),
+ * visible:u8 (0/1), reserved:u8 (0). Server prepends source_id:u16.
+ * Coordinates are bounded to +/- ONLINE_PRESENCE_COORD_MAX; a sequence is
+ * newer when its unsigned difference is1..0x7fffffff, allowing wraparound.
+ * The first sequence is unrestricted. Older and duplicate snapshots are
+ * discarded. Latest snapshots are replayed after PEER_JOIN to new members.
+ * Queued snapshots coalesce by source; reliable controls remain ordered.
+ * RFU ADVERT/DATA are rejected in activity7; PRESENCE rejected in RFU rooms.
+ * Server PRESENCE_BATCH (type12): count:u8 (1..11), followed by count entries
+ * of source_id:u16 and the20-byte snapshot. In activity7 PEER_JOIN/PEER_LEFT
+ * describe entry/exit from the recipient's interest set, not the whole room.
+ * The same peer ID may re-enter interest later. A presence room can retain
+ * its private code after its creator leaves while other players remain.
  *
  * WELCOME comes first, then a PEER_JOIN for every existing peer and any
  * cached adverts. Existing peers receive PEER_JOIN for the new member.
@@ -43,6 +59,13 @@
 #define ONLINE_CAPACITY_MAX 5
 #define ONLINE_NEXT_SLOT_MAX 3
 #define ONLINE_NEXT_SLOT_NONE 255
+#define ONLINE_ACTIVITY_OVERWORLD 7
+#define ONLINE_OVERWORLD_VIEW_MAX 40
+#define ONLINE_OVERWORLD_CAPACITY ONLINE_OVERWORLD_VIEW_MAX
+#define ONLINE_PRESENCE_CLIENT_SIZE 20
+#define ONLINE_PRESENCE_SERVER_SIZE 22
+#define ONLINE_PRESENCE_COORD_MAX 16776960
+#define ONLINE_PRESENCE_BATCH_MAX 11
 
 enum OnlineMessageType {
     ONLINE_MSG_HELLO = 1,
@@ -54,7 +77,9 @@ enum OnlineMessageType {
     ONLINE_MSG_ERROR = 7,
     ONLINE_MSG_PING = 8,
     ONLINE_MSG_PONG = 9,
-    ONLINE_MSG_LEAVE = 10
+    ONLINE_MSG_LEAVE = 10,
+    ONLINE_MSG_PRESENCE = 11,
+    ONLINE_MSG_PRESENCE_BATCH = 12
 };
 
 enum OnlineError {

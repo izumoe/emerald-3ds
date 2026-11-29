@@ -56,12 +56,40 @@ jobs:
         run: python 3ds_port/tests/bottom_map_test.py
       - name: Online transport, TLS and relay
         run: |
+          python 3ds_port/tests/presence_test.py
+          python 3ds_port/tests/presence_ui_test.py
+          python 3ds_port/tests/presence_platform_test.py
+          python 3ds_port/tests/presence_render_test.py --sanitize
           python 3ds_port/tests/online_transport_test.py
           python 3ds_port/tests/online_link_rules_test.py
           python 3ds_port/tests/online_rfu_fragments_test.py
           python 3ds_port/tests/online_client_test.py -q
           python -m unittest discover -s tools/online_relay -p 'test_*.py' -q
           python 3ds_port/tests/online_publication_test.py
+
+  online-go-relay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.x"
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Host TLS test tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential openssl
+      - name: Go relay unit and race tests
+        working-directory: tools/online_relay_go
+        run: |
+          go test ./...
+          go test -race ./...
+      - name: Build relay
+        working-directory: tools/online_relay_go
+        run: go build -trimpath -o "$RUNNER_TEMP/emerald-online-relay" .
+      - name: Verified TLS wire and native C client integration
+        run: EMERALD_GO_RELAY="$RUNNER_TEMP/emerald-online-relay" python3 tools/online_relay_go/test_wire.py -q
 
   build-3ds:
     runs-on: ubuntu-latest

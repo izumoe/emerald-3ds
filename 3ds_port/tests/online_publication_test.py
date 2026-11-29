@@ -57,7 +57,9 @@ def main():
     # sources. Test certificates, keys and build outputs do not belong here.
     paths = [ROOT / '3ds_port/src/3ds_online.c',
              ROOT / '3ds_port/src/3ds_local.c',
+             ROOT / '3ds_port/src/3ds_presence.c',
              ROOT / 'tools/online_relay/relay.py']
+    paths.extend((ROOT / 'tools/online_relay_go').rglob('*.go'))
     vendor = ROOT / '3ds_port/third_party/mbedtls'
     for subdirectory in ('include', 'library'):
         paths.extend(p for p in (vendor / subdirectory).rglob('*')

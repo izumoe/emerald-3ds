@@ -92,6 +92,7 @@
 
 #include "3ds_battle_hud.h"
 #include "3ds_platform.h"
+#include "3ds_presence.h"
 #include "3ds_video.h"
 #include "3ds_assets.h"
 #include "3ds_audio.h"
@@ -1820,6 +1821,7 @@ void CtrGame_WaitFrame(void)
      * logged frame, so the first frames are traced step by step. */
     if (sFrames < 4)
         CtrLog_Write(CTR_LOG_GAME, "frame %lu: game reached VBlank wait", (unsigned long)sFrames);
+    CtrPresence_Frame();
     Port_ProfScene((const void *)gMain.callback2);
     /* The battle scene itself, not the bag, party or summary it opens: it has
      * its own speed and keys (3ds_platform.c). */

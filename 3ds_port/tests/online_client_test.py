@@ -28,9 +28,9 @@ class Client:
         self.process = process
 
     @classmethod
-    async def start(cls, exe, port, ca='-', hostname='localhost', insecure=True, build=1, rules=0, host='127.0.0.1'):
+    async def start(cls, exe, port, ca='-', hostname='localhost', insecure=True, build=1, rules=0, host='127.0.0.1', activity=2):
         process = await asyncio.create_subprocess_exec(str(exe), host, str(port), hostname, str(ca),
-            str(int(insecure)), str(build), str(rules), stdin=asyncio.subprocess.PIPE,
+            str(int(insecure)), str(build), str(rules), str(activity), stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         obj = cls(process)
         assert await asyncio.wait_for(process.stdout.readline(), 2) == b'READY\n'
@@ -265,6 +265,145 @@ class OnlineClientTests(unittest.IsolatedAsyncioTestCase):
         c = await self.client(port=await self.fake_server(partial))
         await c.cmd('create')
         self.assertEqual((await c.state(3))[2], '4')
+
+    @staticmethod
+    def snapshot(seq=1, x=256, y=256, visible=1, mapnum=1, elevation=0,
+                 facing=1, avatar=0, motion=0, reserved=0):
+        return struct.pack('!IBBBBiiBBBB', seq, 0, mapnum, elevation, facing,
+                           x, y, avatar, motion, visible, reserved)
+
+    @staticmethod
+    def presence_values(line):
+        parts = line.split()
+        if parts[0] != 'PRESENCES':
+            raise AssertionError(line)
+        values = {}
+        now = int(parts[2])
+        for part in parts[3:]:
+            peer, data, received = part.split(':')
+            values[int(peer)] = (bytes.fromhex(data), int(received))
+        assert len(values) == int(parts[1])
+        return now, values
+
+    async def test_overworld_four_clients_tls_latest_and_interest_reentry(self):
+        relay = relay_module.Relay()
+        addr = await relay.start('127.0.0.1', 0,
+            ssl_context=relay_module.tls_context(self.cert, self.key))
+        try:
+            clients = []
+            code = None
+            for i in range(4):
+                c = await self.client(port=addr[1], insecure=False, ca=self.cert, activity=7)
+                clients.append(c)
+                self.assertEqual(await c.cmd('create' if code is None else 'join ' + code), 'OK')
+                state = await c.state(2)
+                code = state[4]
+                self.assertEqual(await c.cmd('presence ' + self.snapshot(x=(i + 1) * 256).hex()), 'PRESENCE 1')
+            for c in clients:
+                line = await c.wait(lambda s: len(self.presence_values(s)[1]) == 3, 'presences')
+                now, values = self.presence_values(line)
+                for data, received in values.values():
+                    self.assertLess((now - received) & 0xffffffff, 2000)
+                    self.assertEqual(struct.unpack('!IBBBBiiBBBB', data)[0], 1)
+                self.assertEqual(await c.cmd('event'), 'EMPTY')
+                self.assertEqual(await c.cmd('peers'), 'PEERS 0')
+            a, b, c, d = clients
+            # A thousand captures must collapse to current state, not consume
+            # the reliable RFU event/outgoing queues or replay old positions.
+            self.assertEqual(await a.cmd('presenceburst 100 1000'), 'OK')
+            await b.wait(lambda s: 1 in self.presence_values(s)[1]
+                and struct.unpack('!I', self.presence_values(s)[1][1][0][:4])[0] == 1099, 'presences')
+            self.assertEqual(await b.cmd('event'), 'EMPTY')
+            self.assertEqual(await a.cmd('presence ' + self.snapshot(seq=1098).hex()), 'PRESENCE 0')
+            for invalid in [self.snapshot(seq=1100, elevation=16), self.snapshot(seq=1100, facing=0),
+                self.snapshot(seq=1100, avatar=2), self.snapshot(seq=1100, motion=5),
+                self.snapshot(seq=1100, visible=2), self.snapshot(seq=1100, reserved=1),
+                self.snapshot(seq=1100, x=16776961), self.snapshot(seq=1100, y=-16776961)]:
+                self.assertEqual(await a.cmd('presence ' + invalid.hex()), 'PRESENCE 0')
+            # RFU methods cannot leak party/link payloads through presence.
+            await a.cmd('advert 77 255')
+            await a.cmd('send 2 44 160')
+            self.assertEqual((await a.state(2))[2], '0')
+            await a.cmd('presence ' + self.snapshot(seq=1100, mapnum=2).hex())
+            await a.wait(lambda s: not self.presence_values(s)[1], 'presences')
+            await b.wait(lambda s: 1 not in self.presence_values(s)[1], 'presences')
+            await a.cmd('presence ' + self.snapshot(seq=1101).hex())
+            # Same remote IDs re-enter interest, with their cached sequence 1;
+            # they must not be mistaken for stale disconnected-room identities.
+            await a.wait(lambda s: set(self.presence_values(s)[1]) == {2, 3, 4}, 'presences')
+            await b.wait(lambda s: 1 in self.presence_values(s)[1], 'presences')
+            mismatch = await self.client(port=addr[1], insecure=False, ca=self.cert, activity=2)
+            await mismatch.cmd('join ' + code)
+            self.assertEqual((await mismatch.state(3))[2], '9')
+            await d.cmd('leave')
+            self.assertEqual(self.presence_values(await d.cmd('presences'))[1], {})
+            await d.state(4)
+            await a.wait(lambda s: 4 not in self.presence_values(s)[1], 'presences')
+            # A shared world stays populated when its original creator exits.
+            await a.cmd('leave')
+            await a.state(4)
+            await b.wait(lambda s: set(self.presence_values(s)[1]) == {3}, 'presences')
+            self.assertEqual((await c.state(2))[2], '0')
+            e = await self.client(port=addr[1], insecure=False, ca=self.cert, activity=7)
+            await e.cmd('join ' + code)
+            self.assertEqual((await e.state(2))[3], '5')
+            await e.cmd('presence ' + self.snapshot().hex())
+            await b.wait(lambda s: set(self.presence_values(s)[1]) == {3, 5}, 'presences')
+            await e.wait(lambda s: set(self.presence_values(s)[1]) == {2, 3}, 'presences')
+        finally:
+            await relay.stop()
+
+    async def test_overworld_sequence_wrap_and_invalid_batches(self):
+        async def snapshots_server(reader, writer):
+            try:
+                await relay_module.read_frame(reader)
+                out = relay_module.frame(relay_module.WELCOME, struct.pack('!HH8s', 1, 1, b'ABCDEFGH'))
+                for peer in range(2, 42):
+                    out += relay_module.frame(relay_module.PEER_JOIN, struct.pack('!H', peer))
+                # Forty dedicated presence slots, with bounded batches of 11.
+                for start in range(2, 42, 11):
+                    peers = list(range(start, min(start + 11, 42)))
+                    payload = bytes([len(peers)]) + b''.join(struct.pack('!H', peer)
+                        + self.snapshot(seq=0xfffffffe if peer == 2 else peer) for peer in peers)
+                    out += relay_module.frame(relay_module.PRESENCE_BATCH, payload)
+                # Server snapshots can cross u32 wrap. Old or duplicate states
+                # must not replace a newer latch or refresh its receipt time.
+                for seq in (0xffffffff, 0, 0xfffffffe, 0, 1):
+                    out += relay_module.frame(relay_module.PRESENCE_BATCH,
+                        b'\x01\x00\x02' + self.snapshot(seq=seq))
+                writer.write(out); await writer.drain()
+                await reader.read()
+            finally:
+                writer.close(); await writer.wait_closed()
+        c = await self.client(port=await self.fake_server(snapshots_server), activity=7)
+        await c.cmd('create')
+        line = await c.wait(lambda s: len(self.presence_values(s)[1]) == 40, 'presences')
+        self.assertEqual(set(self.presence_values(line)[1]), set(range(2, 42)))
+        await c.wait(lambda s: struct.unpack('!I', self.presence_values(s)[1][2][0][:4])[0] == 1, 'presences')
+        await c.close()
+
+        async def malformed(reader, writer, payload):
+            try:
+                await relay_module.read_frame(reader)
+                prefix = relay_module.frame(relay_module.WELCOME, struct.pack('!HH8s', 1, 1, b'ABCDEFGH'))
+                prefix += relay_module.frame(relay_module.PEER_JOIN, b'\x00\x02')
+                writer.write(prefix + payload); await writer.drain(); await reader.read()
+            finally:
+                writer.close(); await writer.wait_closed()
+        good = b'\x00\x02' + self.snapshot()
+        invalid = b'\x00\x02' + self.snapshot(seq=2, facing=0)
+        for payload in [relay_module.frame(relay_module.PRESENCE_BATCH, b'\x00'),
+            relay_module.frame(relay_module.PRESENCE_BATCH, b'\x02' + good),
+            relay_module.frame(relay_module.PRESENCE_BATCH, b'\x02' + good + good),
+            relay_module.frame(relay_module.PRESENCE_BATCH, b'\x01' + invalid),
+            relay_module.frame(relay_module.PRESENCE_BATCH, b'\x01\x00\x03' + self.snapshot()),
+            relay_module.frame(relay_module.PRESENCE, good)]:
+            async def handler(reader, writer, payload=payload):
+                await malformed(reader, writer, payload)
+            bad = await self.client(port=await self.fake_server(handler), activity=7)
+            await bad.cmd('create')
+            self.assertEqual((await bad.state(3))[2], '5')
+            self.assertEqual(self.presence_values(await bad.cmd('presences'))[1], {})
 
 
 if __name__ == '__main__':

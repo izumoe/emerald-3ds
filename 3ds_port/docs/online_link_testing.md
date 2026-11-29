@@ -65,6 +65,12 @@ native cryptographic path, including in an emulator.
 
 ## Enter a battle
 
+Shared exploration uses a separate activity. With the same `online.ini` and
+CA certificate, open Options, General, Online while exploring to create or
+join a world. Leave that world before entering a link counter. See
+[the shared overworld plan](shared_overworld_plan.md) for population limits,
+rendering and the acceptance checklist.
+
 1. Install the same application and matching data on both test clients.
 2. Talk to the Direct Corner attendant upstairs in a Pokemon Center. Choose
    Colosseum and then Single Battle or Double Battle.

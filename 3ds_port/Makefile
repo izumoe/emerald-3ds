@@ -454,6 +454,10 @@ verify-video: build/video_decode_test.exe
 .PHONY: verify-online
 verify: verify-online
 verify-online:
+	"$(PYTHON)" tests/presence_test.py
+	"$(PYTHON)" tests/presence_ui_test.py
+	"$(PYTHON)" tests/presence_platform_test.py
+	"$(PYTHON)" tests/presence_render_test.py
 	"$(PYTHON)" tests/online_transport_test.py
 	"$(PYTHON)" tests/online_session_ui_test.py
 	"$(PYTHON)" tests/online_link_rules_test.py

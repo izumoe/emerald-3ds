@@ -18,6 +18,19 @@ def hello(*, action=0, kind=2, capacity=2, build=b"B" * 32, rules=0, code=bytes(
     return bytes([version, action, kind, capacity]) + build + struct.pack("!I", rules) + code
 
 
+def presence(seq=1, group=0, number=1, elevation=3, facing=2, x=2560, y=2560,
+             avatar=0, motion=1, visible=1, reserved=0):
+    return struct.pack("!IBBBBiiBBBB", seq, group, number, elevation, facing,
+                       x, y, avatar, motion, visible, reserved)
+
+
+def batch_entries(payload):
+    assert payload and 1 <= payload[0] <= 11
+    assert len(payload) == 1 + payload[0] * 22
+    return {struct.unpack("!H", payload[1+i*22:3+i*22])[0]: payload[3+i*22:23+i*22]
+            for i in range(payload[0])}
+
+
 class Client:
     def __init__(self, reader, writer):
         self.reader, self.writer = reader, writer
@@ -389,7 +402,7 @@ class RelayTests(unittest.IsolatedAsyncioTestCase):
             self.addr = await self.relay.start(ssl_context=r.tls_context(cert, key))
             pending = await self.client()  # Accepts TCP, never sends TLS hello.
             await asyncio.sleep(0.01)
-            self.assertEqual(len(self.relay.peers), 1)
+            self.assertEqual(len(self.relay.peers) + len(self.relay.pending_handshakes), 1)
             with self.assertRaises((ConnectionError, OSError)):
                 await self.client(ssl=ssl.create_default_context(cafile=str(cert)), server_hostname="localhost")
 
@@ -420,9 +433,194 @@ class ProtocolHeaderTests(unittest.TestCase):
                   "ONLINE_ERROR_MALFORMED": r.MALFORMED, "ONLINE_ERROR_BUILD": r.BUILD,
                   "ONLINE_ERROR_RULES": r.RULES, "ONLINE_ERROR_ACTIVITY": r.ACTIVITY,
                   "ONLINE_ERROR_HOST_LEFT": r.HOST_LEFT, "ONLINE_ERROR_CAPACITY": r.CAPACITY}
+        values.update({"ONLINE_ACTIVITY_OVERWORLD": 7, "ONLINE_OVERWORLD_VIEW_MAX": 40,
+                       "ONLINE_PRESENCE_CLIENT_SIZE": 20, "ONLINE_PRESENCE_SERVER_SIZE": 22,
+                       "ONLINE_PRESENCE_BATCH_MAX": 11, "ONLINE_MSG_PRESENCE": 11,
+                       "ONLINE_MSG_PRESENCE_BATCH": 12})
         for name, value in values.items():
             self.assertRegex(header, rf"\b{re.escape(name)}(?:\s*=\s*|\s+){value}\b", name)
         self.assertIn(f'#define ONLINE_LINK_CODE_ALPHABET "{r.CODE_ALPHABET}"', header)
+
+
+class PresenceTests(unittest.IsolatedAsyncioTestCase):
+    asyncSetUp = RelayTests.asyncSetUp
+    asyncTearDown = RelayTests.asyncTearDown
+    restart = RelayTests.restart
+    client = RelayTests.client
+    host = RelayTests.host
+    join = RelayTests.join
+    error = RelayTests.error
+    async def world(self, count=2):
+        await self.restart(interest_hz=0.1, max_connections_per_ip=80, attempts_per_minute=100)
+        host, code = await self.host(kind=r.OVERWORLD, capacity=r.PRESENCE_VIEW)
+        clients = [host]
+        for _ in range(count - 1):
+            guest, _ = await self.join(code, kind=r.OVERWORLD, capacity=r.PRESENCE_VIEW)
+            clients.append(guest)
+        return clients, code
+
+    async def publish(self, client, snapshot):
+        await client.send(r.PRESENCE, snapshot)
+        await client.send(r.PING)
+        self.assertEqual(await client.recv(r.PONG), b"")
+
+    async def initial_interest(self, client, ids):
+        for peer_id in sorted(ids):
+            self.assertEqual(await client.recv(r.PEER_JOIN), struct.pack("!H", peer_id))
+        snapshots = {}
+        while len(snapshots) < len(ids):
+            snapshots.update(batch_entries(await client.recv(r.PRESENCE_BATCH)))
+        self.assertEqual(set(snapshots), set(ids))
+        return snapshots
+
+    async def test_four_clients_receive_movement_and_cached_join(self):
+        clients, code = await self.world(3)
+        snapshots = [presence(seq=i+1, x=(10+i)*256) for i in range(3)]
+        for client, snapshot in zip(clients, snapshots):
+            await self.publish(client, snapshot)
+        self.relay.update_interest()
+        for index, client in enumerate(clients):
+            got = await self.initial_interest(client, set(range(1, 4)) - {index+1})
+            for source, snapshot in got.items():
+                self.assertEqual(snapshot, snapshots[source-1])
+        updated = presence(seq=10, x=14*256, motion=2)
+        await self.publish(clients[0], updated)
+        # A new connection gets no whole-room roster before it publishes a
+        # position. The interest tick replays the latest cached position.
+        guest, peer_id = await self.join(code, kind=r.OVERWORLD, capacity=r.PRESENCE_VIEW)
+        self.assertEqual(peer_id, 4)
+        await self.publish(guest, presence(seq=7, x=13*256))
+        self.relay.update_interest()
+        cached = await self.initial_interest(guest, {1, 2, 3})
+        self.assertEqual(cached[1], updated)
+        for client in clients:
+            self.assertEqual(await client.recv(r.PEER_JOIN), b"\0\4")
+            entries = batch_entries(await client.recv(r.PRESENCE_BATCH))
+            self.assertIn(4, entries)
+
+    async def test_map_exit_and_same_id_interest_reentry(self):
+        clients, _ = await self.world()
+        for client in clients:
+            await self.publish(client, presence())
+        self.relay.update_interest()
+        await self.initial_interest(clients[0], {2})
+        await self.initial_interest(clients[1], {1})
+        await self.publish(clients[1], presence(seq=2, number=2))
+        self.relay.update_interest()
+        self.assertEqual(await clients[0].recv(r.PEER_LEFT), b"\0\2")
+        self.assertEqual(await clients[1].recv(r.PEER_LEFT), b"\0\1")
+        await self.publish(clients[1], presence(seq=3))
+        self.relay.update_interest()
+        self.assertEqual((await self.initial_interest(clients[0], {2}))[2], presence(seq=3))
+        await self.initial_interest(clients[1], {1})
+
+    async def test_presence_host_leaves_room_code_survives(self):
+        clients, code = await self.world()
+        for client in clients:
+            await self.publish(client, presence())
+        self.relay.update_interest()
+        await self.initial_interest(clients[0], {2})
+        await self.initial_interest(clients[1], {1})
+        await clients[0].send(r.LEAVE)
+        self.assertEqual(await clients[1].recv(r.PEER_LEFT), b"\0\1")
+        await clients[1].send(r.PING)
+        self.assertEqual(await clients[1].recv(r.PONG), b"")
+        guest, peer_id = await self.join(code, kind=r.OVERWORLD, capacity=r.PRESENCE_VIEW)
+        self.assertEqual(peer_id, 3)
+        await self.publish(guest, presence())
+        self.relay.update_interest()
+        await self.initial_interest(clients[1], {3})
+        await self.initial_interest(guest, {2})
+
+    async def test_presence_monotonic_sequences_allow_wrap(self):
+        clients, code = await self.world()
+        await self.publish(clients[0], presence(seq=0xfffffffe))
+        await self.publish(clients[1], presence())
+        for snapshot in (presence(seq=0), presence(seq=0, x=9000),
+                         presence(seq=0xfffffffd), presence(seq=0x80000000)):
+            await self.publish(clients[0], snapshot)
+        self.relay.update_interest()
+        got = await self.initial_interest(clients[1], {1})
+        self.assertEqual(got[1], presence(seq=0))
+        self.assertEqual(self.relay.rooms[code].peers[1].presence_sequence, 0)
+
+    async def test_wrong_activity_and_invalid_presence(self):
+        for capacity in (2, 4, 39, 41):
+            await self.error(hello(kind=r.OVERWORLD, capacity=capacity), r.MALFORMED)
+        client, _ = await self.host()
+        await client.send(r.PRESENCE, presence())
+        self.assertEqual(await client.recv(r.ERROR), bytes([r.ACTIVITY]))
+        for kind, payload in ((r.ADVERT, bytes(27)), (r.DATA, b"\0\2x")):
+            client, _ = await self.host(kind=r.OVERWORLD, capacity=r.PRESENCE_VIEW)
+            await client.send(kind, payload)
+            self.assertEqual(await client.recv(r.ERROR), bytes([r.ACTIVITY]))
+        for snapshot in (presence(elevation=16), presence(facing=0), presence(facing=5),
+                         presence(x=r.PRESENCE_COORD_MAX+1), presence(y=-r.PRESENCE_COORD_MAX-1),
+                         presence(avatar=2), presence(motion=5), presence(visible=2),
+                         presence(reserved=1), presence()[:-1], b"\0\1"+presence()):
+            client, _ = await self.host(kind=r.OVERWORLD, capacity=r.PRESENCE_VIEW)
+            await client.send(r.PRESENCE, snapshot)
+            self.assertEqual(await client.recv(r.ERROR), bytes([r.MALFORMED]))
+
+    async def test_view_bounded_to_forty_without_room_roster(self):
+        clients, code = await self.world(42)
+        for client in clients:
+            await self.publish(client, presence())
+        writes = []
+        writer = self.relay.rooms[code].peers[1].writer
+        original_write = writer.write
+        def capture_write(data):
+            writes.append(data)
+            original_write(data)
+        writer.write = capture_write
+        self.relay.update_interest()
+        selected = self.relay.rooms[code].peers[1].interest
+        self.assertEqual(selected, set(range(2, 42)))
+        got = await self.initial_interest(clients[0], selected)
+        self.assertEqual(len(got), 40)
+        # Forty reliableJOINs and four position frames should share one TLS
+        # application write, while retaining their original wire order.
+        self.assertEqual(len(writes), 1)
+        self.assertLessEqual(self.relay.interest_candidate_checks, 42 * self.relay.limits.max_candidates)
+
+    async def test_pending_positions_coalesce_and_controls_keep_order(self):
+        clients, code = await self.world()
+        for client in clients:
+            await self.publish(client, presence())
+        self.relay.update_interest()
+        await self.initial_interest(clients[0], {2})
+        await self.initial_interest(clients[1], {1})
+        peer = self.relay.rooms[code].peers[1]
+        entered, release = asyncio.Event(), asyncio.Event()
+        async def blocked_drain():
+            entered.set()
+            await release.wait()
+        peer.writer.drain = blocked_drain
+        await clients[0].send(r.PING)
+        await asyncio.wait_for(entered.wait(), 1)
+        for seq in range(2, 22):
+            await self.publish(clients[1], presence(seq=seq))
+            self.relay.update_interest()
+        self.assertEqual(len(peer.pending_presence), 1)
+        self.assertLessEqual(peer.out.qsize(), 1)
+        release.set()
+        self.assertEqual(await clients[0].recv(r.PONG), b"")
+        self.assertEqual(batch_entries(await clients[0].recv(r.PRESENCE_BATCH))[2], presence(seq=21))
+
+    async def test_hidden_and_distant_players_leave_interest(self):
+        clients, code = await self.world()
+        for client in clients:
+            await self.publish(client, presence(x=-256, y=-256))
+        self.relay.update_interest()
+        await self.initial_interest(clients[0], {2})
+        await self.initial_interest(clients[1], {1})
+        await self.publish(clients[1], presence(seq=2, visible=0))
+        self.relay.update_interest()
+        self.assertEqual(await clients[0].recv(r.PEER_LEFT), b"\0\2")
+        self.assertEqual(await clients[1].recv(r.PEER_LEFT), b"\0\1")
+        await self.publish(clients[1], presence(seq=3, x=60*256))
+        self.relay.update_interest()
+        self.assertEqual(self.relay.rooms[code].peers[1].interest, set())
 
 
 if __name__ == "__main__":

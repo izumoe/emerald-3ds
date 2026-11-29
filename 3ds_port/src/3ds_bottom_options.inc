@@ -13,7 +13,8 @@
  * open/back cells are not shown.
  */
 
-enum { ROW_GAME, ROW_EXTRA, ROW_INFO };
+enum { ROW_GAME, ROW_EXTRA, ROW_INFO, ROW_ONLINE };
+enum { ONLINE_STATUS, ONLINE_ROOM, ONLINE_NEARBY, ONLINE_CREATE, ONLINE_JOIN, ONLINE_LEAVE };
 enum { KIND_TOGGLE, KIND_VALUE, KIND_ACTION, KIND_INFO };
 
 typedef struct
@@ -53,6 +54,14 @@ static const OptRowDef sRowsSystem[] = {
     EXTRA_ROW("speed"),
     EXTRA_ROW("audio_clock"),
     GAME_ROW(OPT_FPS, CTR_TEXT("SHOW FPS", "MOSTRAR FPS", "AFFICH. FPS", "MOSTRA FPS", "MOSTRAR FPS", "FPS ZEIGEN", "FPS ひょうじ")),
+};
+static const OptRowDef sRowsOnline[] = {
+    {ROW_ONLINE, ONLINE_STATUS, NULL, "STATUS"},
+    {ROW_ONLINE, ONLINE_ROOM, NULL, "ROOM"},
+    {ROW_ONLINE, ONLINE_NEARBY, NULL, "NEARBY"},
+    {ROW_ONLINE, ONLINE_CREATE, NULL, "CREATE ROOM"},
+    {ROW_ONLINE, ONLINE_JOIN, NULL, "JOIN ROOM"},
+    {ROW_ONLINE, ONLINE_LEAVE, NULL, "LEAVE ROOM"},
 };
 static const OptRowDef sRows3d[] = {
     GAME_ROW(OPT_VOXEL, "VOXEL 3D"),
@@ -133,6 +142,7 @@ static const OptRowDef sRowsItems[] = {
 static const OptGroupDef sGroupsGeneral[] = {
     GROUP(CTR_TEXT("INTERFACE", "INTERFAZ", "INTERFACE", "INTERFACCIA", "INTERFACE", "OBERFLÄCHE", "がめん"), sRowsUi),
     GROUP(CTR_TEXT("SYSTEM", "SISTEMA", "SYSTÈME", "SISTEMA", "SISTEMA", "SYSTEM", "システム"), sRowsSystem),
+    GROUP("ONLINE", sRowsOnline),
 };
 static const OptGroupDef sGroupsWorld[] = {
     GROUP("3D", sRows3d),
@@ -181,6 +191,77 @@ static const CtrExtra *ExtraByKey(const char *key)
         if (gCtrExtras[i].key && strcmp(gCtrExtras[i].key, key) == 0)
             return &gCtrExtras[i];
     return NULL;
+}
+
+/* Network actions run from CtrBottom_Frame before the game reads input,
+ * outside the GPU frame. The keyboard is never opened inside a script,
+ * movement, link activity, or an existing presence connection. */
+static bool8 OnlineCanStart(void)
+{
+    enum CtrPresenceStatus status = CtrPresence_Status();
+    return (status == CTR_PRESENCE_OFF || status == CTR_PRESENCE_ERROR)
+        && FieldIdle() && !MenuHelpers_IsLinkActive() && !InUnionRoom();
+}
+
+static bool8 OnlineRowLive(unsigned row)
+{
+    enum CtrPresenceStatus status = CtrPresence_Status();
+    if (row == ONLINE_CREATE || row == ONLINE_JOIN)
+        return OnlineCanStart();
+    return row == ONLINE_LEAVE && (status == CTR_PRESENCE_CONNECTING || status == CTR_PRESENCE_CONNECTED);
+}
+
+static void OnlineAction(unsigned row)
+{
+    char code[9];
+    if (!OnlineRowLive(row))
+        return;
+    if (row == ONLINE_CREATE)
+        CtrPresence_Create();
+    else if (row == ONLINE_JOIN)
+    {
+        /* A cancelled keyboard is not a failed connection. Check field
+         * eligibility again after the applet returns from HOME/sleep. */
+        if (CtrOnlineUi_ReadRoomCode(code) && OnlineCanStart())
+            CtrPresence_Join(code);
+        sSwallow = TRUE;
+    }
+    else if (row == ONLINE_LEAVE)
+        CtrPresence_Leave();
+    sForceRedraw = TRUE;
+    PlaySE(SE_SELECT);
+}
+
+static void SnapshotOnlineOptions(ViewState *s)
+{
+    static const char *const labels[] = {"OFFLINE", "CONNECTING...", "CONNECTED", "LEAVING...", "CONNECTION ERROR"};
+    enum CtrPresenceStatus status = CtrPresence_Status();
+    char code[9] = {0};
+    unsigned nearby = CtrPresence_NearbyCount();
+    snprintf(s->onlineText[0], sizeof(s->onlineText[0]), "STATUS: %s",
+             (unsigned)status < ARRAY_COUNT(labels) ? labels[status] : "OFFLINE");
+    CtrPresence_GetRoomCode(code);
+    code[8] = 0;
+    snprintf(s->onlineText[1], sizeof(s->onlineText[1]), "ROOM: %s", code[0] ? code : "--");
+    snprintf(s->onlineText[2], sizeof(s->onlineText[2]), "NEARBY TRAINERS: %u", nearby);
+    if (status == CTR_PRESENCE_ERROR)
+    {
+        const char *error = CtrPresence_GetErrorText();
+        /* The three information rows form one wrapped message on failure.
+         * Preserve the text in the snapshot so asynchronous errors redraw. */
+        size_t length;
+        if (!error || !*error)
+            error = "The online connection failed. Please try again.";
+        length = strlen(error);
+        for (unsigned i = 0; i < 3; ++i)
+        {
+            size_t start = i * 63, n = length > start ? length - start : 0;
+            if (n > 63)
+                n = 63;
+            memcpy(s->onlineText[i], error + (start < length ? start : length), n);
+            s->onlineText[i][n] = 0;
+        }
+    }
 }
 
 /* Whether a row exists in this build. */
@@ -243,6 +324,8 @@ static int RowKind(const OptRow *r)
 {
     if (r->def->type == ROW_INFO)
         return KIND_INFO;
+    if (r->def->type == ROW_ONLINE)
+        return r->def->game >= ONLINE_CREATE ? KIND_ACTION : KIND_INFO;
     if (r->def->type == ROW_GAME)
     {
         switch (r->def->game)
@@ -264,6 +347,8 @@ static int RowKind(const OptRow *r)
 
 static bool8 RowLive(const OptRow *r, bool8 voxel)
 {
+    if (r->def->type == ROW_ONLINE)
+        return OnlineRowLive(r->def->game);
     if (r->def->type == ROW_GAME)
         return OptionLive(r->def->game, voxel);
     if (r->def->type == ROW_EXTRA)
@@ -284,6 +369,8 @@ static u16 RowShownValue(const OptRow *r, const u8 options[OPTION_ROWS])
 {
     if (r->def->type == ROW_GAME)
         return options[r->def->game];
+    if (r->def->type == ROW_ONLINE)
+        return (u16)(CtrPresence_Status() * 2 + OnlineRowLive(r->def->game));
     if (r->def->type == ROW_EXTRA)
         return ExtraShownValue(r->extra);
     return 0;
@@ -295,6 +382,8 @@ static void SnapshotOptionRows(ViewState *s)
     OptRow rows[OPT_ROWS_MAX];
     int n = ShownRows(rows);
 
+    if (n && rows[0].def->type == ROW_ONLINE)
+        SnapshotOnlineOptions(s);
     for (int i = 0; i < n && i < OPT_ROWS_SHOWN; ++i)
         s->rows[i] = RowShownValue(&rows[i], s->options);
 }
@@ -332,6 +421,9 @@ static const u8 *OptionValue(int row, u8 value)
 /* An action's short label on its plate. */
 static const u8 *ActionLabel2(const OptRow *r)
 {
+    if (r->def->type == ROW_ONLINE)
+        return Ascii(r->def->game == ONLINE_CREATE ? "CREATE" : r->def->game == ONLINE_JOIN ? "JOIN"
+                     : CtrPresence_Status() == CTR_PRESENCE_CONNECTING ? "CANCEL" : "LEAVE");
     static const struct { const char *key, *label; } labels[] = {
         {"clock_sync", CTR_TEXT("SYNC", "SINCR.", "SYNCHRO", "SINCR.", "SINCR.", "SYNCHR.", "あわせる")},
         {"rand_new_seed", CTR_TEXT("NEW", "NUEVA", "NOUVELLE", "NUOVO", "NOVA", "NEU", "あたらしく")},
@@ -363,6 +455,9 @@ static const u8 *RowValueText(const OptRow *r, const u8 options[OPTION_ROWS])
 
 static const u8 *RowLabel(const OptRow *r)
 {
+    if (r->def->type == ROW_ONLINE && r->def->game == ONLINE_LEAVE
+        && CtrPresence_Status() == CTR_PRESENCE_CONNECTING)
+        return Ascii("CANCEL CONNECTION");
     return Ascii(r->def->type == ROW_EXTRA ? r->extra->name : r->def->label);
 }
 
@@ -416,6 +511,11 @@ static void StepRow(const OptRow *r, bool8 back)
 {
     if (!RowLive(r, CtrSettings_Voxel()))
         return;
+    if (r->def->type == ROW_ONLINE)
+    {
+        if (!back) OnlineAction(r->def->game);
+        return;
+    }
     if (r->def->type == ROW_GAME)
     {
         StepGameOption(r->def->game, back);
@@ -574,6 +674,11 @@ static void DrawOptionRow(const ViewState *s, int i, const OptRow *r, const u8 o
     bool8 pressed = live && (s->pressed == HIT_OPTION + i || s->pressed == HIT_OPTION + HIT_OPTION_BACK + i);
     u16 green = sStyle[STYLE_GREEN].fg;
 
+    if (r->def->type == ROW_ONLINE && r->def->game < ONLINE_CREATE)
+    {
+        TextIn(Ascii(s->onlineText[r->def->game]), AREA_X + 2, ry, AREA_W - 4, rh, &sSmall, 'l', STYLE_INK, 6);
+        return;
+    }
     if (i)
         FillRgb(AREA_X + 8, ry, AREA_W - 16, 1, sRule);
     if (pressed)
@@ -651,8 +756,20 @@ static void DrawOptions(const ViewState *s)
     DrawOptionTabs(s);
     DrawGroupTabs(s);
     Plate(AREA_X, OPT_PANEL_Y, AREA_W, OPT_PANEL_H, sCreamPlate, PLATE_STATE_NORMAL);
-    for (int i = 0; i < n; ++i)
-        DrawOptionRow(s, i, &rows[i], options, voxel);
+    if (n && rows[0].def->type == ROW_ONLINE && s->rows[0] / 2 == CTR_PRESENCE_ERROR)
+    {
+        char message[192];
+        u8 text[192];
+        snprintf(message, sizeof(message), "%s%s%s", s->onlineText[0], s->onlineText[1], s->onlineText[2]);
+        /* Ascii() is a 40-byte label ring; errors need the full buffer. */
+        CtrLocale_ToGame(text, sizeof(text), message);
+        TextLines(text, AREA_X + 8, OPT_ROW_Y(0), AREA_W - 16, OPT_ROW_H, 3, &sSmall, STYLE_INK, TRUE);
+        for (int i = ONLINE_CREATE; i < n; ++i)
+            DrawOptionRow(s, i, &rows[i], options, voxel);
+    }
+    else
+        for (int i = 0; i < n; ++i)
+            DrawOptionRow(s, i, &rows[i], options, voxel);
 }
 
 /* The options' panel on screen, for a redraw of it alone. */

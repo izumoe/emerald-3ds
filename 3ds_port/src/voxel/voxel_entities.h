@@ -23,21 +23,31 @@
 #include "voxel_mesh_builder.h"
 
 /*
- * 32 slots of 64x64 in a 512x256 RGBA5551 texture (256 KiB of linear memory):
- * the first 16 one per gObjectEvents[], the rest for what is not an object -
+ * A 512x512 RGBA5551 texture (512 KiB of linear memory). The original top
+ * half holds 32 slots of 64x64: first 16 one per gObjectEvents[], the rest
+ * for what is not an object -
  * field effects, the follower, the visible wild Pokemon - which also take an
  * unused object's slot. With 16 in all, a route full of trainers left those
  * too few: grass stepped on did not rustle and the wild ones blinked in and
- * out as they took turns.
+ * out as they took turns. The lower half holds forty dedicated 32x32 remote
+ * avatar cells. They never take an ObjectEvent, Sprite or field-effect slot.
  */
 #define VOXEL_SPRITE_ATLAS_W    512u
-#define VOXEL_SPRITE_ATLAS_H    256u
+#define VOXEL_SPRITE_ATLAS_H    512u
 #define VOXEL_SPRITE_SLOT_DIM   64u
 #define VOXEL_SPRITE_COLUMNS    (VOXEL_SPRITE_ATLAS_W / VOXEL_SPRITE_SLOT_DIM)
-#define VOXEL_SPRITE_SLOTS      32u
-/* The last of them holds no sprite: it is the frame of a door opening or
+#define VOXEL_SPRITE_LOCAL_SLOTS 32u
+#define VOXEL_PRESENCE_FIRST_SLOT VOXEL_SPRITE_LOCAL_SLOTS
+#define VOXEL_PRESENCE_SLOTS    40u
+#define VOXEL_PRESENCE_SURF_FIRST_SLOT (VOXEL_PRESENCE_FIRST_SLOT + VOXEL_PRESENCE_SLOTS)
+#define VOXEL_PRESENCE_SURF_SLOTS 8u /* shared sex/direction mount art */
+#define VOXEL_SPRITE_SLOTS      (VOXEL_PRESENCE_SURF_FIRST_SLOT + VOXEL_PRESENCE_SURF_SLOTS)
+/* Forty riders can each emit a mount as well. Shared art does not reduce
+ * geometry capacity: both the sprite and shadow passes need eighty quads. */
+#define VOXEL_PRESENCE_VERTICES (VOXEL_PRESENCE_SLOTS * 12u)
+/* The last local cell holds no sprite: it is the frame of a door opening or
  * closing (voxel_entities.c, EmitDoor), 32x32 at most. */
-#define VOXEL_DOOR_SLOT         (VOXEL_SPRITE_SLOTS - 1u)
+#define VOXEL_DOOR_SLOT         (VOXEL_SPRITE_LOCAL_SLOTS - 1u)
 #define VOXEL_SPRITE_PIXELS     (VOXEL_SPRITE_ATLAS_W * VOXEL_SPRITE_ATLAS_H)
 #define VOXEL_CAST_SHADOW_VERTICES 6u
 /* A reflection is cut across its card into strips, each over the water under
@@ -52,6 +62,12 @@
 
 /* Forgets every cached slot, so the next update re-decodes from scratch. */
 void VoxelEntities_Reset(void);
+
+/* Main-thread room-entry preparation: copies remote avatar art into CPU
+ * memory. Rendering never requests assets or allocates game sprites. */
+void VoxelEntities_PreloadPresence(void);
+struct CtrPresenceState;
+bool VoxelEntities_CapturePresence(struct CtrPresenceState *state);
 
 /*
  * The player's world position with sub-tile interpolation applied, which is

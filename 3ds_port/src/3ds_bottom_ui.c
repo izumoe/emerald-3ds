@@ -126,6 +126,8 @@
 #include "3ds_game_views.h"
 #include "3ds_log.h"
 #include "3ds_platform.h"
+#include "3ds_presence.h"
+#include "3ds_online_ui.h"
 #include "3ds_video.h"
 
 /* Exported by the game under PLATFORM_3DS, or not exported by its headers. */
@@ -2327,6 +2329,8 @@ typedef struct
     /* The OPTIONS category and group on show, and what their rows show. */
     u8 optPage, optSub;
     u16 rows[OPT_ROWS_SHOWN];
+    /* Read-only connection details, sampled only on General / Online. */
+    char onlineText[3][64];
     /* NUZLOCKE: the area and its status (-1 none), the chosen slot, the
      * fallen ones (a bit a slot), its texts. */
     s8 nuzStatus;
@@ -5679,6 +5683,7 @@ static bool8 DirtyRect(const ViewState *now, const ViewState *shown, Rect *r)
         probe.optFocus = shown->optFocus;
         probe.optPage = shown->optPage;
         probe.optSub = shown->optSub;
+        memcpy(probe.onlineText, shown->onlineText, sizeof(probe.onlineText));
     }
     /* A native view of the game's screen: its area. */
     if (now->native && now->native == shown->native)
@@ -5758,7 +5763,8 @@ static bool8 DirtyRect(const ViewState *now, const ViewState *shown, Rect *r)
         if (now->optPage != shown->optPage || now->optSub != shown->optSub)
             AreaRect(r);
         else if (memcmp(now->options, shown->options, sizeof(now->options)) != 0
-              || memcmp(now->rows, shown->rows, sizeof(now->rows)) != 0 || now->optFocus != shown->optFocus)
+              || memcmp(now->rows, shown->rows, sizeof(now->rows)) != 0 || now->optFocus != shown->optFocus
+              || memcmp(now->onlineText, shown->onlineText, sizeof(now->onlineText)) != 0)
         {
             int x0, y0, x1, y1;
 
