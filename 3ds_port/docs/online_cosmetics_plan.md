@@ -13,12 +13,14 @@ running, cycling and surfing riders share the same style. Surf mounts retain
 their original colors. This pass applies to voxel overworld sprites; battle
 pictures, trainer cards and the flat GBA renderer retain their original art.
 
-Open Options, General, Wardrobe. Left and Right on Style preview a palette on
-the local trainer. Equip sends the chosen owned style to the relay; the panel
-shows Saving until the server confirms it. Leaving the wardrobe discards the
-preview and restores the confirmed style. Nearby players only receive that
+Talk to a Poké Mart clerk and choose Wardrobe beside Buy, Sell and Quit. The
+wardrobe opens its own screen with a trainer preview and owned styles. Select
+a palette to preview it locally, then Equip to send the owned choice to the
+relay. The screen shows Saving until the server confirms it. Back returns to
+the clerk and restores the confirmed style. Nearby players only receive that
 confirmed choice. Preview remains available offline; changing the equipped
-style requires an authenticated shared-world connection.
+style requires an authenticated shared-world connection through Options,
+General, Online.
 
 The relay grants all four starter styles when creating a profile. There is no
 currency, purchase, capsule machine or gameplay reward in this slice.
@@ -121,6 +123,7 @@ the client budget even when the server holds thousands of profiles.
 - [x] Verify the starter wardrobe in compiled clients, including restart and reconnect.
 - [x] Verify profiles, inventory, request retries and backup recovery tests.
 - [x] Verify a mixed-style crowd without increasing the avatar atlas budget.
+- [x] Open a dedicated wardrobe through Mart clerks and verify returning to Buy/Sell/Quit.
 - [ ] Measure physical New 3DS memory and performance with shared exploration.
 - [ ] Load-test profile login bursts and equip writes alongside 5,000-player presence.
 - [ ] Choose the in-world shop setting, earned currency and outfit artwork.
@@ -135,7 +138,15 @@ exit and acknowledged equips: Ocean Brendan and Plum May appear consistently
 on both clients. A second recording adds 39 authenticated synthetic peers;
 each game reports 40 nearby trainers with mixed palettes. The existing avatar
 atlas and geometry budgets are unchanged. A cold boot using the downloadable
-PAK backend restores Ocean indoors before joining any world.
+Mart build and matching PAK restores the confirmed Plum style outside the Mart
+before joining any world.
+
+The Mart recording opens Wardrobe through the real Oldale clerk, rotates the
+large trainer preview, equips Plum, cancels and reopens the service, then opens
+the original Buy screen. The entry appears only
+in normal shops using the Mart layout. Other vendors and decoration shops keep
+their existing menus. Host tests cover both 3DS and non-3DS builds, repeated
+entry, failed opening, window/task cleanup and held-script input restoration.
 
 Host checks cover palette isolation/fades, all four directions of the original
 walk/run/bike/surf artwork, forty mounted avatars, wardrobe controls and real

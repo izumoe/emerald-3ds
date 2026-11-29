@@ -48,6 +48,8 @@ Add `--profiles-dir /path/to/private-profiles` to the verified-TLS command to
 enable the starter wardrobe. The server grants Original, Ocean, Sunset and
 Plum palettes for free, stores ownership and confirmed equips durably, and
 sends palette IDs to nearby clients that negotiate the v2 world extension.
+Players open the dedicated wardrobe screen through a Poké Mart clerk's
+Wardrobe choice; world connection controls remain under Options, General, Online.
 Original v1 worlds and RFU traffic remain supported. The default server does
 not create profiles; plaintext connections never receive an enabled capability.
 

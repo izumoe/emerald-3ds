@@ -56,6 +56,7 @@ jobs:
         run: python 3ds_port/tests/bottom_map_test.py
       - name: Online transport, TLS and relay
         run: |
+          python 3ds_port/tests/mart_wardrobe_test.py --patch-only
           python 3ds_port/tests/cosmetics_test.py
           python 3ds_port/tests/cosmetics_ui_test.py
           python 3ds_port/tests/avatar_palette_test.py

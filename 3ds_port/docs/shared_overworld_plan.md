@@ -87,7 +87,7 @@ the other joins using its eight-character code. Nearby shows the currently
 visible same-map trainers, rather than the room's total population. Leave the
 world from this menu before entering a link activity. Appearance uses the
 original Brendan and May artwork. The optional TLS profile service adds four
-owned clothing palettes and a Wardrobe group beside Online. Custom outfit
+owned clothing palettes in a dedicated Wardrobe screen at Poké Mart counters. Custom outfit
 artwork, chat and world-to-battle invitations remain future work.
 
 ## Acceptance checklist

@@ -128,6 +128,9 @@
 #include "3ds_platform.h"
 #include "3ds_presence.h"
 #include "3ds_cosmetics.h"
+#include "3ds_avatar_palette.h"
+#include "event_object_movement.h"
+#include "constants/event_objects.h"
 #include "3ds_online_ui.h"
 #include "3ds_video.h"
 
@@ -2284,7 +2287,7 @@ typedef struct { u8 mapsec, berry, ready, count; } BerryNote;
 
 typedef struct
 {
-    u8 status, choice, equipped;
+    u8 open, facing, status, choice, equipped;
     u32 owned, generation;
     char detail[128];
 } WardrobeView;
@@ -2479,6 +2482,7 @@ static u8 sBerryPage;
 static bool8 sMapTools;
 static bool8 sBoxSearch;
 static bool8 sFavoritesOpen;
+static bool8 sWardrobeOpen;
 static u8 sFavoriteCursor;
 static bool8 sDexNotes;
 static u8 sDexNotesPage;
@@ -3696,6 +3700,9 @@ static void SnapshotClock(ViewState *s)
 }
 
 static void SnapshotOptionRows(ViewState *s);
+static void SnapshotWardrobe(ViewState *s);
+static void DrawWardrobe(const ViewState *s);
+static void WardrobeClose(void);
 static u8 MapLandmarks(u8 mapsec, u8 type, u8 pos);
 
 static void Snapshot(ViewState *s, u8 mode, u8 pressed)
@@ -3710,6 +3717,12 @@ static void Snapshot(ViewState *s, u8 mode, u8 pressed)
         return;
     }
     s->gender = gSaveBlock2Ptr->playerGender ? FEMALE : MALE;
+    if (sWardrobeOpen)
+    {
+        s->screen = SCR_COUNT;
+        SnapshotWardrobe(s);
+        return;
+    }
     s->inBattle = gMain.inBattle;
     s->enabled = EnabledScreens();
     s->screen = sScreen;
@@ -5315,7 +5328,7 @@ static bool8 sMapShotOk;
 
 static bool8 MapCacheable(const ViewState *s)
 {
-    return !sBoxSearch && !sFavoritesOpen && s->mode == MODE_FIELD && s->dock
+    return !sWardrobeOpen && !sBoxSearch && !sFavoritesOpen && s->mode == MODE_FIELD && s->dock
         && (s->screen == SCR_MAP || s->screen == SCR_CARD || s->screen == SCR_SAVE || s->screen == SCR_OPTION
             || s->screen == SCR_NUZLOCKE)
         && !CtrVideo_BottomInUse() && !CtrVideo_BottomWhole() && ClipIsFull();
@@ -5390,6 +5403,13 @@ static void Render(const ViewState *s)
         phase[1] = CtrPlatform_Ticks();
         if (s->title)
             DrawTitleCredit();
+        phase[2] = CtrPlatform_Ticks();
+    }
+    else if (sWardrobeOpen)
+    {
+        CopyCache(CACHE_MENU);
+        phase[1] = CtrPlatform_Ticks();
+        DrawWardrobe(s);
         phase[2] = CtrPlatform_Ticks();
     }
     else if (sBoxSearch)
@@ -6309,6 +6329,8 @@ static struct
     bool8 bag;   /* on the game's bag or Pokédex, which take it themselves */
 } sTouch;
 
+#include "3ds_bottom_wardrobe.inc"
+
 /* The save, done here as start_menu.c's SaveDoSaveCallback does it. */
 static void DoSave(void)
 {
@@ -6937,6 +6959,11 @@ static u8 ProcessTouch(u8 mode)
 {
     const CtrInput *in = CtrInput_Get();
 
+    if (sWardrobeOpen)
+    {
+        if (in->touchDown) WardrobeTap(in->touchX, in->touchY);
+        return HIT_NONE;
+    }
     if (mode != sShown.mode)
     {
         /* A touch that began on another screen does not act on this one. */
@@ -7160,7 +7187,7 @@ uint16_t CtrBottom_FilterKeys(uint16_t held)
      * forbids the reset (a link save). */
     if ((held & CTR_SOFT_RESET_KEYS) == CTR_SOFT_RESET_KEYS && !gSoftResetDisabled)
         return sFocus != FOCUS_NONE || sInside != INSIDE_NONE || sSwallow ? CTR_SOFT_RESET_KEYS : held;
-    return sFocus != FOCUS_NONE || sInside != INSIDE_NONE || sSwallow || sMapFly || sDexNotes || sBoxSearch || sFavoritesOpen ? 0 : held;
+    return sFocus != FOCUS_NONE || sInside != INSIDE_NONE || sSwallow || sMapFly || sDexNotes || sBoxSearch || sFavoritesOpen || sWardrobeOpen ? 0 : held;
 }
 
 /* Whether the dock is on screen: not in battle, not under the boxes or the
@@ -7243,7 +7270,6 @@ static void MoveFocus(u8 *focus, u8 to)
 /* Gives the buttons back to the game once they are let go. */
 static void LeaveFocus(void)
 {
-    WardrobeClearPreview();
     sFocus = FOCUS_NONE;
     sInside = INSIDE_NONE;
     sSwallow = TRUE;
@@ -7310,6 +7336,11 @@ static void ProcessKeys(u8 mode)
     u16 down = in->down;
     bool8 x = (in->physicalDown & CTR_KEY_X) != 0;
 
+    if (sWardrobeOpen)
+    {
+        WardrobeKeys(down, x, in->held | (in->physicalHeld & CTR_KEY_X));
+        return;
+    }
     if (sSwallow && !(in->held & CTR_KEY_GAME) && !(in->physicalHeld & (CTR_KEY_X | CTR_KEY_Y)))
         sSwallow = FALSE;
     if (sFavoritesOpen)
@@ -7409,7 +7440,6 @@ static void ProcessKeys(u8 mode)
     {
         if (x)
         {
-            WardrobeClearPreview();
             sInside = INSIDE_NONE;
             sFocus = sScreen;
             PlaySE(SE_SELECT);
@@ -7710,8 +7740,7 @@ static void BottomProfile(u32 frame, u8 mode, const uint64_t ticks[3], unsigned 
  */
 void CtrBottom_SoftReset(void)
 {
-    WardrobeClearPreview();
-    sWardrobeVisible = FALSE;
+    WardrobeClose();
     sInGame = FALSE;
     memset(&sSession, 0, sizeof(sSession));
     memset(&sPlan, 0, sizeof(sPlan));
@@ -7973,7 +8002,7 @@ void CtrBottom_Frame(void)
      * or shop told it is cancelled), and the screen is drawn again. */
     if (sResumed)
     {
-        WardrobeClearPreview();
+        WardrobeClose();
         sResumed = false;
         if (sTouch.bag)
         {
@@ -7998,6 +8027,8 @@ void CtrBottom_Frame(void)
     sFrames = frames;
     sClassicMenus = CtrExtras_Get("classic_menus") == 1;
     mode = CurrentMode();
+    if (sWardrobeOpen && (mode != MODE_FIELD || gMain.callback2 != CB2_Overworld || gMain.inBattle))
+        WardrobeClose();
     if (sFavoritesOpen && (mode != MODE_FIELD || !FieldIdle()))
     {
         sFavoritesOpen = FALSE;
@@ -8053,9 +8084,6 @@ void CtrBottom_Frame(void)
             sForceRedraw = TRUE;
         navDrawn = drawn;
     }
-    WardrobeWatchView(mode == MODE_FIELD && sScreen == SCR_OPTION && sOptPage == CAT_GENERAL
-                      && ShownGroup(sOptPage, sOptSub)->rows == sRowsWardrobe && !sClassicMenus
-                      && !CtrVideo_BottomInUse() && !CtrVideo_BottomWhole() && FieldIdle());
     ticks[1] = CtrPlatform_Ticks();
     Snapshot(&sState, mode, pressed);
     /* Walking into another area, its name waits a few frames: the frame of
@@ -8117,7 +8145,7 @@ void CtrBottom_Frame(void)
         }
         sForceRedraw = TRUE;
     }
-    if (!sBoxSearch && !sFavoritesOpen && !sForceRedraw && MapCursorOnlyMoved(&sState, &sShown) && MoveMapCursor(&sShown, &sState))
+    if (!sWardrobeOpen && !sBoxSearch && !sFavoritesOpen && !sForceRedraw && MapCursorOnlyMoved(&sState, &sShown) && MoveMapCursor(&sShown, &sState))
     {
         sShown = sState;
         BottomProfile(frames, mode, ticks, 1);
@@ -8125,7 +8153,7 @@ void CtrBottom_Frame(void)
     }
     /* A press, the focus, a cursor, the clock, an option's value: only the
      * part that changes is drawn. */
-    if (!sBoxSearch && !sFavoritesOpen && !sForceRedraw && !CtrVideo_BottomWhole() && sShown.mode != 0xFF
+    if (!sWardrobeOpen && !sBoxSearch && !sFavoritesOpen && !sForceRedraw && !CtrVideo_BottomWhole() && sShown.mode != 0xFF
      && memcmp(&sState, &sShown, sizeof(sState)) != 0 && PartialRedraw(&sState))
     {
         sShown = sState;

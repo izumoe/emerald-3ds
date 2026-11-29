@@ -1,0 +1,133 @@
+Emerald 3DS changes to pret/pokeemerald: Mart clerk wardrobe screen
+
+--- a/src/shop.c
++++ b/src/shop.c
+@@ -38,6 +38,9 @@
+ #endif
+ #include "constants/decorations.h"
+ #include "constants/items.h"
++#ifdef PLATFORM_3DS
++#include "constants/layouts.h"
++#endif
+ #include "constants/metatile_behaviors.h"
+ #include "constants/rgb.h"
+ #include "constants/songs.h"
+@@ -51,6 +54,9 @@
+ enum {
+     WIN_BUY_SELL_QUIT,
+     WIN_BUY_QUIT,
++#ifdef PLATFORM_3DS
++    WIN_BUY_SELL_WARDROBE_QUIT,
++#endif
+ };
+ 
+ enum {
+@@ -160,6 +166,11 @@
+ static void BuyMenuPrintPriceInList(u8 windowId, u32 itemId, u8 y);
+ 
+ #ifdef PLATFORM_3DS
++static void Task_HandleShopMenuWardrobe(u8 taskId);
++static void Task_CtrWaitWardrobe(u8 taskId);
++/* Native modal UI; the field and its clerk script remain active underneath. */
++int CtrBottom_OpenWardrobe(void);
++int CtrBottom_WardrobeIsOpen(void);
+ enum {
+     CTR_QUANTITY_NONE,
+     CTR_QUANTITY_CHANGED,
+@@ -189,6 +200,17 @@
+     { gText_ShopQuit, {.void_u8=Task_HandleShopMenuQuit} }
+ };
+ 
++#ifdef PLATFORM_3DS
++static const u8 sText_ShopWardrobe[] = _("WARDROBE");
++static const struct MenuAction sShopMenuActions_BuySellWardrobeQuit[] =
++{
++    { gText_ShopBuy, {.void_u8=Task_HandleShopMenuBuy} },
++    { gText_ShopSell, {.void_u8=Task_HandleShopMenuSell} },
++    { sText_ShopWardrobe, {.void_u8=Task_HandleShopMenuWardrobe} },
++    { gText_ShopQuit, {.void_u8=Task_HandleShopMenuQuit} }
++};
++#endif
++
+ static const struct MenuAction sShopMenuActions_BuyQuit[] =
+ {
+     { gText_ShopBuy, {.void_u8=Task_HandleShopMenuBuy} },
+@@ -215,7 +237,18 @@
+         .height = 4,
+         .paletteNum = 15,
+         .baseBlock = 0x0008,
+-    }
++    },
++#ifdef PLATFORM_3DS
++    [WIN_BUY_SELL_WARDROBE_QUIT] = {
++        .bg = 0,
++        .tilemapLeft = 2,
++        .tilemapTop = 1,
++        .width = 9,
++        .height = 8,
++        .paletteNum = 15,
++        .baseBlock = 0x0008,
++    },
++#endif
+ };
+ 
+ static const struct ListMenuTemplate sShopBuyMenuListTemplate =
+@@ -357,6 +390,13 @@
+     [COLORID_GRAY_CURSOR] = {0, 3, 2},
+ };
+ 
++#ifdef PLATFORM_3DS
++static bool8 CtrShop_HasWardrobe(u8 martType, u16 layout)
++{
++    return martType == MART_TYPE_NORMAL && layout == LAYOUT_MART;
++}
++#endif
++
+ static u8 CreateShopMenu(u8 martType)
+ {
+     int numMenuItems;
+@@ -364,6 +404,17 @@
+     LockPlayerFieldControls();
+     sMartInfo.martType = martType;
+ 
++#ifdef PLATFORM_3DS
++    if (CtrShop_HasWardrobe(martType, gMapHeader.mapLayoutId))
++    {
++        struct WindowTemplate winTemplate = sShopMenuWindowTemplates[WIN_BUY_SELL_WARDROBE_QUIT];
++        winTemplate.width = GetMaxWidthInMenuTable(sShopMenuActions_BuySellWardrobeQuit, ARRAY_COUNT(sShopMenuActions_BuySellWardrobeQuit));
++        sMartInfo.windowId = AddWindow(&winTemplate);
++        sMartInfo.menuActions = sShopMenuActions_BuySellWardrobeQuit;
++        numMenuItems = ARRAY_COUNT(sShopMenuActions_BuySellWardrobeQuit);
++    }
++    else
++#endif
+     if (martType == MART_TYPE_NORMAL)
+     {
+         struct WindowTemplate winTemplate = sShopMenuWindowTemplates[WIN_BUY_SELL_QUIT];
+@@ -444,6 +495,26 @@
+     gTasks[taskId].func = Task_GoToBuyOrSellMenu;
+     FadeScreen(FADE_TO_BLACK, 0);
+ }
++
++static void Task_HandleShopMenuWardrobe(u8 taskId)
++{
++    PlaySE(SE_SELECT);
++    ClearStdWindowAndFrame(sMartInfo.windowId, TRUE);
++    RemoveWindow(sMartInfo.windowId);
++    sMartInfo.windowId = WINDOW_NONE;
++    ClearDialogWindowAndFrame(0, TRUE);
++
++    if (CtrBottom_OpenWardrobe())
++        gTasks[taskId].func = Task_CtrWaitWardrobe;
++    else
++        ShowShopMenuAfterExitingBuyOrSellMenu(taskId);
++}
++
++static void Task_CtrWaitWardrobe(u8 taskId)
++{
++    if (!CtrBottom_WardrobeIsOpen())
++        ShowShopMenuAfterExitingBuyOrSellMenu(taskId);
++}
+ #endif
+ 
+ static void Task_HandleShopMenuBuy(u8 taskId)

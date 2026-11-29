@@ -37,6 +37,12 @@ void CtrBottom_SoftReset(void);
 /* Back from HOME or sleep (the APT hook): a touch held across it is let go
  * and the screen drawn again, on the next Frame. */
 void CtrBottom_OnResume(void);
+/* Mart service: may open while the clerk script owns field controls.
+ * Returns zero when another native view/modal is active. The caller keeps
+ * its script/task locked and polls IsOpen before restoring the clerk menu. */
+int CtrBottom_OpenWardrobe(void);
+int CtrBottom_WardrobeIsOpen(void);
+
 /* Keys the bottom screen presses on the player's behalf this frame. */
 uint16_t CtrBottom_InjectedKeys(void);
 /* The player's keys as the game should see them: none while the button
