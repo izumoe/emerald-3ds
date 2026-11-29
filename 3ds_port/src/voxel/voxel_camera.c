@@ -41,9 +41,9 @@
 #define VOXEL_EDGE_UP 0.4f
 #define VOXEL_EDGE_DOWN 0.25f
 #define VOXEL_EDGE_SIDE 0.45f
-/* The player's card stands in the middle of its tile, half a tile east of the
- * position it is given by (VoxelEntities_GetPlayerWorldPos): the camera looks
- * there, or the player stood half a tile right of the middle of the picture.
+/* The player's card stands half a tile east of the position given by
+ * VoxelEntities_GetPlayerWorldPos, which includes the visual south offset.
+ * The camera looks there so the player is centered horizontally.
  * North-south the framing is the GBA's own, the player a little low. */
 #define VOXEL_TILE_MIDDLE 0.5f
 

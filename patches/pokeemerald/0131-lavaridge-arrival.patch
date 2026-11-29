@@ -1,0 +1,57 @@
+--- a/data/maps/LavaridgeTown/scripts.inc
++++ b/data/maps/LavaridgeTown/scripts.inc
+@@ -4,6 +4,10 @@
+ 	.byte 0
+ 
+ LavaridgeTown_OnTransition:
++#ifdef PORT_BRIDGE
++    setvar VAR_TEMP_7, 0
++    call_if_unset FLAG_VISITED_LAVARIDGE_TOWN, LavaridgeTown_CameraArm
++#endif
+ 	setflag FLAG_VISITED_LAVARIDGE_TOWN
+ 	call_if_set FLAG_WHITEOUT_TO_LAVARIDGE, LavaridgeTown_EventScript_ClearLavaridgeWhiteOut
+ 	call_if_set FLAG_DEFEATED_EVIL_TEAM_MT_CHIMNEY, LavaridgeTown_EventScript_ShowMtChimneyTrainers
+@@ -39,6 +43,9 @@
+ 
+ LavaridgeTown_OnFrame:
+ 	map_script_2 VAR_LAVARIDGE_TOWN_STATE, 1, LavaridgeTown_EventScript_RivalGiveGoGoggles
++#ifdef PORT_BRIDGE
++    map_script_2 VAR_TEMP_7, 1, LavaridgeTown_CameraArrival
++#endif
+ 	.short 0
+ 
+ LavaridgeTown_EventScript_RivalGiveGoGoggles::
+@@ -427,3 +434,33 @@
+ 	.string "POKéMON HERB SHOP\n"
+ 	.string "“Bitter taste--better cure!”$"
+ 
++
++#ifdef PORT_BRIDGE
++LavaridgeTown_CameraArm:
++    getplayerxy VAR_TEMP_0, VAR_TEMP_1
++    goto_if_lt VAR_TEMP_0, 17, LavaridgeTown_CameraArmDone
++    setvar VAR_TEMP_7, 1
++LavaridgeTown_CameraArmDone:
++    return
++
++LavaridgeTown_CameraArrival::
++    lockall
++    setvar VAR_TEMP_7, 0
++    delay 60
++    camera_scene
++    @ Settle over the mountain town and its hot springs.
++    camera_anchor 15, 7
++    camera_view 1, 85, 40, 10
++    waitcamera
++    camera_view 120, 90, 42, -5
++    waitcamera
++    camera_anchor 9, 7
++    camera_view 1, 95, 45, 10
++    waitcamera
++    camera_hold 90
++    camera_return 120
++    waitcamera
++    camera_end
++    releaseall
++    end
++#endif

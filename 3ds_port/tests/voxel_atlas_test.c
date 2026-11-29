@@ -538,6 +538,19 @@ static void AnimatedTiles(void)
          * one with a secondary tile in it (BG VRAM holds another map's) left
          * as it is - the current map's own pass still redraws it. */
         {
+            /* The same primary-only water in the active and neighboring
+             * atlases must use the very same composed frame in one pass. */
+            VoxelAnim_Begin(&sPass, dirty);
+            assert(VoxelAnim_AddAtlas(&sPass, 0, &inst, false, &map, live));
+            assert(VoxelAnim_AddAtlas(&sPass, 1, &inst, true, &map, live));
+            assert(sPass.targets == 6);
+            for (unsigned i = 0; i < 3; ++i)
+            {
+                assert(sPass.target[i].id == sPass.target[i + 3].id);
+                assert(memcmp(sPass.target[i].block, sPass.target[i + 3].block,
+                              sizeof(sPass.target[i].block)) == 0);
+            }
+            assert(VoxelAnim_Compose(&sPass, live, NULL));
             VoxelAnim_Begin(&sPass, dirty);
             assert(VoxelAnim_AddAtlas(&sPass, 1, &inst, true, &map, live) && sPass.targets == 3);
             sMetatiles[66 * 8 + 5] = 600;
@@ -612,6 +625,59 @@ static void AnimatedTiles(void)
             assert(VoxelAnim_Compose(&sPass, live, NULL) && sPass.kept);
         }
     }
+}
+
+/* Palette-only lights must redraw, distinguish cached frames, and never use
+ * the current map's secondary palette in a neighboring map's atlas. */
+static void AnimatedPalette(void)
+{
+    VoxelMapInstance inst = {.primaryTileset = &kPrimary, .secondaryTileset = &kSecondary};
+    VoxelAtlasMap map;
+    uint8_t live[1024 * 32], dirty[128] = {0};
+    uint16_t colors[16] = {0};
+    unsigned offset;
+
+    memset(sUsed, 0, sizeof(sUsed));
+    memset(sMetatiles, 0, sizeof(sMetatiles));
+    Fill(0);
+    memset(sPrimaryTiles, 0, 32);
+    memset(sPrimaryTiles + 10 * 32, 0x11, 32);
+    sUsed[1] = sUsed[2] = 1;
+    for (unsigned q = 0; q < 4; ++q)
+    {
+        sMetatiles[8 + q] = 10 | (8 << 12);
+        sMetatiles[16 + q] = 10;
+    }
+    assert(VoxelAtlas_Build(&inst, sOneGo, &map, false));
+    memcpy(live, sPrimaryTiles, sizeof(sPrimaryTiles));
+    memcpy(live + sizeof(sPrimaryTiles), sSecondaryTiles, sizeof(sSecondaryTiles));
+    offset = CtrVideo_Texel(((map.slotOf[1] - 1u) % VOXEL_ATLAS_COLUMNS) * 16,
+                            ((map.slotOf[1] - 1u) / VOXEL_ATLAS_COLUMNS) * 16, VOXEL_ATLAS_W);
+    colors[1] = 0x001f;
+    VoxelAnim_Begin(&sPass, dirty);
+    VoxelAnim_SetPalette(&sPass, 8, colors);
+    assert(VoxelAnim_AddAtlas(&sPass, 0, &inst, false, &map, live));
+    assert(sPass.targets == 1);
+    assert(VoxelAnim_Compose(&sPass, live, NULL));
+    memcpy(sSliced, sOneGo, sizeof(sOneGo));
+    ApplyPass(&sPass, sSliced, 0, 0);
+    assert(sSliced[offset] == VoxelGrade_RGBA5551(colors[1]));
+    colors[1] = 0x03e0;
+    VoxelAnim_Again(&sPass);
+    VoxelAnim_SetPalette(&sPass, 8, colors);
+    assert(VoxelAnim_Compose(&sPass, live, NULL) && !sPass.kept);
+    ApplyPass(&sPass, sSliced, 0, 0);
+    assert(sSliced[offset] == VoxelGrade_RGBA5551(colors[1]));
+    colors[1] = 0x001f;
+    VoxelAnim_Again(&sPass);
+    VoxelAnim_SetPalette(&sPass, 8, colors);
+    assert(VoxelAnim_Compose(&sPass, live, NULL) && sPass.kept);
+    ApplyPass(&sPass, sSliced, 0, 0);
+    assert(sSliced[offset] == VoxelGrade_RGBA5551(colors[1]));
+    VoxelAnim_Begin(&sPass, dirty);
+    VoxelAnim_SetPalette(&sPass, 8, colors);
+    assert(VoxelAnim_AddAtlas(&sPass, 1, &inst, true, &map, live));
+    assert(sPass.targets == 0);
 }
 
 /* All real ids plus building/cut variants: fourth page and live animation. */
@@ -777,10 +843,12 @@ int main(void)
     Run(&src, 1000, &blacks);
     WholeAtlases();
     AnimatedTiles();
+    AnimatedPalette();
     PagedAtlases();
     VoxelGrade_Init();
     WholeAtlases();
     AnimatedTiles();
+    AnimatedPalette();
     PagedAtlases();
     DerivedPages();
     UnchangedExtension();

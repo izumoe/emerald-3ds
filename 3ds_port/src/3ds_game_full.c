@@ -36,6 +36,8 @@
 #include "sprite.h"
 #include "palette.h"
 #include "pokemon.h"
+#include "pokedex.h"
+#include "port_event_promos.h"
 #include "random.h"
 #include "script.h"
 #include "event_data.h"
@@ -491,6 +493,9 @@ static void UpdateStage(void)
 {
     IntrCallback callback = gMain.vblankCallback;
     bool caughtMonPage = CtrPokedex_IsCaughtMonPage();
+    extern bool8 gPortGiftCatalogActive;
+    bool catalog = gPortGiftCatalogActive && sCentred.on
+        && sCentred.screen == CTR_CENTRED_MAIN_MENU && !caughtMonPage;
 
     if (callback)
     {
@@ -513,11 +518,11 @@ static void UpdateStage(void)
                          field ? "on" : "off", (unsigned long)sFrames);
         sFieldTransition = field;
     }
-    CtrVideo_SetStage(!caughtMonPage && sStage.on);
-    CtrVideo_SetStageFaded(!caughtMonPage && sStage.on && sStage.screen == 1);
-    CtrVideo_SetStageZoomed(!caughtMonPage && sStage.on && sStage.screen == 2);
+    CtrVideo_SetStage(!caughtMonPage && (sStage.on || catalog));
+    CtrVideo_SetStageFaded(!caughtMonPage && !catalog && sStage.on && sStage.screen == 1);
+    CtrVideo_SetStageZoomed(!caughtMonPage && (catalog || (sStage.on && sStage.screen == 2)));
     CtrVideo_SetCentred(caughtMonPage ? CTR_CENTRED_POKEDEX_CAUGHT
-                                    : sCentred.on ? sCentred.screen : CTR_CENTRED_NONE);
+                                    : !catalog && sCentred.on ? sCentred.screen : CTR_CENTRED_NONE);
     CtrVideo_SetBattle(!caughtMonPage && sBattle.on);
     CtrVideo_SetTransition(!caughtMonPage && TransitionOn());
     /* The battle's info boxes made ready on a worker while the transition
@@ -640,8 +645,11 @@ static void CaptureLineScroll(void)
     uintptr_t reg = (uintptr_t)effect->dmaDest - (uintptr_t)REG_ADDR_BG0HOFS;
     bool wide = ((effect->dmaControl >> 16) & DMA_32BIT) != 0;
     bool active = effect->state != 0 && effect->state != 3 && effect->dmaDest;
+    extern bool8 Port_OrbEffectActive(void);
+    bool orb = Port_OrbEffectActive();
 
-    if (CaptureFieldLight(effect, active))
+    CtrVideo_SetOrbEffect(orb);
+    if (!orb && CaptureFieldLight(effect, active))
     {
         CtrVideo_SetLineWindow(NULL, 0, false);
         CtrVideo_SetLineScroll(0, false, NULL, 0);
@@ -1438,6 +1446,23 @@ void Port_CameraLight(void)
     extern void CtrVoxel_ScriptLight(int);
     CtrVoxel_ScriptLight((s16)gSpecialVar_0x8006);
 }
+void Port_CameraFocus(void)
+{
+    extern void CtrVoxel_ScriptFocus(unsigned,unsigned);
+    extern void CtrVoxel_ScriptFocusReset(unsigned);
+    if (gSpecialVar_0x8004 == 0xFFFF) CtrVoxel_ScriptFocusReset(gSpecialVar_0x8006);
+    else CtrVoxel_ScriptFocus(gSpecialVar_0x8004,gSpecialVar_0x8006);
+}
+void Port_CameraRoll(void)
+{
+    extern void CtrVoxel_ScriptRoll(int,unsigned);
+    CtrVoxel_ScriptRoll((s16)gSpecialVar_0x8004,gSpecialVar_0x8006);
+}
+void Port_CameraDolly(void)
+{
+    extern void CtrVoxel_ScriptDolly(bool,unsigned);
+    CtrVoxel_ScriptDolly(gSpecialVar_0x8004 != 0,gSpecialVar_0x8006);
+}
 void Port_CameraMove(void)
 {
     extern bool CtrVoxel_ScriptMove(unsigned,int,int,int);
@@ -1590,6 +1615,195 @@ static bool DialogueStereoHeld(bool held, bool overworld, bool locked, bool mess
     return held && locked;
 }
 
+/* Set by the offline title menu; consumed only after the saved field is ready. */
+u8 gPortPendingGift;
+bool8 gPortGiftCatalogActive;
+
+/* Recreated event Pokemon use the ordinary party and save structures.  Claim
+ * bits are set only after a free slot is found and the Pokemon is created. */
+static u16 PortPromoPendingVar(unsigned index)
+{
+    return PORT_PROMO_PENDING_VAR(index);
+}
+
+static bool8 PortPromoClaimed(unsigned index)
+{
+    if (index < 25) return FlagGet(PORT_PROMO_CLAIM_FLAG_BASE + index);
+    return (VarGet(PORT_PROMO_EXTRA_CLAIM_VAR(index)) & PORT_PROMO_EXTRA_CLAIM_MASK(index)) != 0;
+}
+
+static void PortPromoMarkClaimed(unsigned index)
+{
+    if (index < 25) FlagSet(PORT_PROMO_CLAIM_FLAG_BASE + index);
+    else
+    {
+        u16 var = PORT_PROMO_EXTRA_CLAIM_VAR(index);
+        VarSet(var, VarGet(var) | PORT_PROMO_EXTRA_CLAIM_MASK(index));
+    }
+}
+
+u16 Port_HasPromoGift(void)
+{
+    unsigned i;
+    for (i = 0; i < PORT_PROMO_COUNT; i++)
+        if ((VarGet(PortPromoPendingVar(i)) & (1u << (i % 16)))
+            && !PortPromoClaimed(i))
+            return TRUE;
+    return FALSE;
+}
+
+/* Event distributions draw a restricted 16-bit B-A-C-D frame.  MYSTRY Mew
+ * used a much smaller released pool; this is one documented released frame. */
+static u32 PortEventRngNext(u32 seed)
+{
+    return seed * 0x41C64E6D + 0x6073;
+}
+
+u16 Port_DeliverPromoGift(void)
+{
+    static const u8 otAniv[] = {0xA2, 0xA1, 0x00, 0xBB, 0xC8, 0xC3, 0xD0, 0xFF}; /* 10 ANIV */
+    static const u8 otMystry[] = {0xC7, 0xD3, 0xCD, 0xCE, 0xCC, 0xD3, 0xFF, 0xFF}; /* MYSTRY */
+    static const u8 otSpace[] = {0xCD, 0xCA, 0xBB, 0xBD, 0xBF, 0x00, 0xBD, 0xFF}; /* SPACE C */
+    static const u8 otRocks[] = {0xCC, 0xC9, 0xBD, 0xC5, 0xCD, 0xFF, 0xFF, 0xFF}; /* ROCKS */
+    static const u8 otAura[] = {0xBB, 0xE9, 0xE6, 0xD5, 0xFF, 0xFF, 0xFF, 0xFF}; /* Aura */
+    static const u8 otEu[] = {0xA2, 0xA1, 0xBB, 0xC8, 0xC8, 0xC3, 0xD0, 0xFF};
+    static const u8 otDoel[] = {0xBE, 0xC9, 0xBF, 0xC6, 0xFF, 0xFF, 0xFF, 0xFF};
+    static const u8 otMitsurin[] = {0x70, 0x62, 0x78, 0x7E, 0xFF, 0xFF, 0xFF, 0xFF};
+    static const u8 otTanabata[] = {0x60, 0x65, 0x96, 0x60, 0xFF, 0xFF, 0xFF, 0xFF};
+    static const u8 otHado[] = {0x6A, 0x95, 0x53, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    static const u8 otFesta[] = {0x6C, 0x82, 0x5D, 0x60, 0xFF, 0xFF, 0xFF, 0xFF};
+    static const u8 otYoko[] = {0x76, 0x5A, 0x6A, 0x6F, 0xFF, 0xFF, 0xFF, 0xFF};
+    static const u8 otSapporo[] = {0x5B, 0xA0, 0x9F, 0x7B, 0xFF, 0xFF, 0xFF, 0xFF};
+    static const u8 nickCelebi[] = {0x5E, 0x7A, 0x97, 0x80, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    static const u8 nickJirachi[] = {0x8D, 0x77, 0xAE, 0x61, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    static const u8 nickRegirock[] = {0x7A, 0x8D, 0x7B, 0xA0, 0x58, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    static const u8 nickRegice[] = {0x7A, 0x8D, 0x51, 0x52, 0x5D, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    static const u8 nickRegisteel[] = {0x7A, 0x8D, 0x5D, 0x61, 0x79, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    static const u8 nickMew[] = {0x70, 0x85, 0x53, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    static const u8 nickMetang[] = {0x72, 0x60, 0x7E, 0x89, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    static const u8 nickPikachu[] = {0x9C, 0x56, 0x61, 0x85, 0x53, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    const u8 *otName;
+    u32 trainerId, seed, state, personality, ivWord1, ivWord2;
+    unsigned i, slot, move;
+    u8 metLocation = 0xFF, metLevel, fateful, otGender, originGame = VERSION_RUBY;
+    u8 language, nationalRibbon;
+    for (i = 0; i < PORT_PROMO_COUNT; i++)
+        if ((VarGet(PortPromoPendingVar(i)) & (1u << (i % 16)))
+            && !PortPromoClaimed(i))
+            break;
+    if (i == PORT_PROMO_COUNT)
+        return 0;
+    for (slot = 0; slot < PARTY_SIZE; slot++)
+        if (GetMonData(&gPlayerParty[slot], MON_DATA_SPECIES) == SPECIES_NONE)
+            break;
+    if (slot == PARTY_SIZE)
+        return 0;
+
+    otName = i == 21 ? otMystry : i == 22 ? otSpace : i == 23 ? otRocks : i == 24 ? otAura : otAniv;
+    trainerId = i == 21 ? 6930 : i == 23 ? 2005 : i == 24 ? 20078 : 10;
+    metLevel = (i == 21 || i == 24) ? 10 : i == 23 ? 30 : 70;
+    if (i >= 25 && i <= 34) {otName = otEu; trainerId = 6227; metLevel = 70;}
+    else if (i == 35) {otName = otDoel; trainerId = 28606; metLevel = 70;}
+    else if (i == 36) {otName = otMitsurin; trainerId = 60720; metLevel = 10;}
+    else if (i == 37) {otName = otTanabata; trainerId = 60707; metLevel = 5;}
+    else if (i >= 38 && i <= 40) {otName = otHado; trainerId = 50901; metLevel = 40;}
+    else if (i == 41) {otName = otHado; trainerId = 50716; metLevel = 10;}
+    else if (i == 42) {otName = otFesta; trainerId = 2005; metLevel = 30;}
+    else if (i == 43) {otName = otYoko; trainerId = 50319; metLevel = 10;}
+    else if (i == 44) {otName = otSapporo; trainerId = 50701; metLevel = 10;}
+    seed = i == 21 ? 0xE8D1A0BF : Random();
+    state = PortEventRngNext(seed);
+    personality = state & 0xFFFF0000;
+    state = PortEventRngNext(state);
+    personality |= state >> 16;
+    if (((personality >> 16) ^ (personality & 0xFFFF) ^ trainerId) < 8)
+        personality = (personality + 8) & 0xFFFFFFF8;
+    state = PortEventRngNext(state); ivWord1 = (state >> 16) & 0x7FFF;
+    state = PortEventRngNext(state); ivWord2 = (state >> 16) & 0x7FFF;
+    state = PortEventRngNext(state);
+    if (i == 21 || i == 41) otGender = ((state >> 16) / 3) & 1;
+    else if (i >= 38 && i <= 40) {state = PortEventRngNext(state); otGender = state >> 31;}
+    else if (i == 23 || i >= 42) otGender = MALE;
+    else otGender = (((state >> 16) >> 7) & 1) ^ 1;
+    fateful = (i == 21 || i == 22 || i == 24 || i == 35 || i == 41);
+    nationalRibbon = (i == 23 || i == 42);
+    language = i >= 36 ? LANGUAGE_JAPANESE : LANGUAGE_ENGLISH;
+    CreateMon(&gPlayerParty[slot], sPortPromoGifts[i].species, metLevel, USE_RANDOM_IVS,
+              TRUE, personality, OT_ID_PRESET, trainerId);
+    for (move = 0; move < 6; move++)
+    {
+        u8 iv = ((move < 3 ? ivWord1 : ivWord2) >> (5 * (move % 3))) & 31;
+        SetMonData(&gPlayerParty[slot], MON_DATA_HP_IV + move, &iv);
+    }
+    CalculateMonStats(&gPlayerParty[slot]);
+    SetMonData(&gPlayerParty[slot], MON_DATA_LANGUAGE, &language);
+    SetMonData(&gPlayerParty[slot], MON_DATA_MET_GAME, &originGame);
+    SetMonData(&gPlayerParty[slot], MON_DATA_NATIONAL_RIBBON, &nationalRibbon);
+    if (language == LANGUAGE_JAPANESE)
+    {
+        const u8 *nickname = i == 36 ? nickCelebi : i == 37 ? nickJirachi :
+            i == 38 ? nickRegirock : i == 39 ? nickRegice : i == 40 ? nickRegisteel :
+            i == 41 ? nickMew : i == 42 ? nickMetang : nickPikachu;
+        SetMonData(&gPlayerParty[slot], MON_DATA_NICKNAME, nickname);
+    }
+    if (i == 26 || i == 43 || i == 44 || i == 37)
+    {
+        u16 heldItem = i == 37 ? ITEM_SALAC_BERRY : ITEM_LIGHT_BALL;
+        SetMonData(&gPlayerParty[slot], MON_DATA_HELD_ITEM, &heldItem);
+    }
+    SetMonData(&gPlayerParty[slot], MON_DATA_OT_NAME, otName);
+    SetMonData(&gPlayerParty[slot], MON_DATA_OT_GENDER, &otGender);
+    SetMonData(&gPlayerParty[slot], MON_DATA_MET_LOCATION, &metLocation);
+    SetMonData(&gPlayerParty[slot], MON_DATA_MET_LEVEL, &metLevel);
+    SetMonData(&gPlayerParty[slot], MON_DATA_MODERN_FATEFUL_ENCOUNTER, &fateful);
+    for (move = 0; move < 4; move++)
+        SetMonMoveSlot(&gPlayerParty[slot], sPortPromoGifts[i].moves[move], move);
+    gPlayerPartyCount = CalculatePlayerPartyCount();
+    FlagSet(FLAG_SYS_POKEMON_GET);
+    GetSetPokedexFlag(SpeciesToNationalPokedexNum(sPortPromoGifts[i].species), FLAG_SET_SEEN);
+    GetSetPokedexFlag(SpeciesToNationalPokedexNum(sPortPromoGifts[i].species), FLAG_SET_CAUGHT);
+    VarSet(PortPromoPendingVar(i), VarGet(PortPromoPendingVar(i)) & ~(1u << (i % 16)));
+    PortPromoMarkClaimed(i);
+    return 1;
+}
+
+static void PortMysteryGiftTick(void)
+{
+    static unsigned readyFrames;
+    extern const u8 PortMysteryGift_EventScript_Queued[];
+    if (!gPortPendingGift)
+    {
+        readyFrames = 0;
+        return;
+    }
+    if (gMain.callback2 != CB2_Overworld || gPaletteFade.active
+        || ArePlayerFieldControlsLocked() || ScriptContext_IsEnabled())
+    {
+        readyFrames = 0;
+        return;
+    }
+    if (++readyFrames < 60)
+        return;
+    switch (gPortPendingGift)
+    {
+    case 1: FlagSet(FLAG_PORT_PENDING_AURORA); break;
+    case 2: FlagSet(FLAG_PORT_PENDING_MYSTIC); break;
+    case 3: FlagSet(FLAG_PORT_PENDING_EON); break;
+    case 29: FlagSet(FLAG_UNUSED_0x04C); break; /* Japanese Old Sea Map */
+    default:
+        if (PORT_PROMO_IS_SELECTION(gPortPendingGift))
+        {
+            unsigned index = PORT_PROMO_INDEX(gPortPendingGift);
+            u16 var = PortPromoPendingVar(index);
+            VarSet(var, VarGet(var) | (1u << (index % 16)));
+        }
+        break;
+    }
+    gPortPendingGift = 0;
+    readyFrames = 0;
+    ScriptContext_SetupScript(PortMysteryGift_EventScript_Queued);
+}
+
 void CtrGame_WaitFrame(void)
 {
     static MainCallback lastCallback;
@@ -1634,6 +1848,7 @@ void CtrGame_WaitFrame(void)
     CameraRevealTick();
     CameraScriptTick();
     ConversationCamera();
+    PortMysteryGiftTick();
 #ifdef CTR_TEST_CITY_CAMERA
     if (sFrames == 200) SetMainCallback2(CB2_NewGame);
     {

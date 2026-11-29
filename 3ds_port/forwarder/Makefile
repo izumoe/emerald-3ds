@@ -25,7 +25,7 @@ APP_TITLE := Emerald 3DS
 APP_SHORT := Emerald 3DS
 APP_AUTHOR := Zallax
 # Shown by FBI and the HOME Menu; bump with the forwarder, not with the game.
-APP_VERSION ?= 1.1.0
+APP_VERSION ?= 1.2.2
 CIA := dist/Emerald3DS-Forwarder.cia
 
 all: $(CIA)
@@ -34,9 +34,9 @@ build/forwarder.elf: source/main.c Makefile
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(LDFLAGS) $< $(LIBS) -o $@
 
-build/banner.bnr: $(ART)/banner.png $(ART)/banner-sound.wav
+build/banner.bnr: $(ART)/sky-pillar-v11.cgfx $(ART)/banner-short.wav
 	@mkdir -p build
-	$(BANNERTOOL) makebanner -i $(ART)/banner.png -a $(ART)/banner-sound.wav -o $@
+	$(BANNERTOOL) makebanner -ci $(ART)/sky-pillar-v11.cgfx -a $(ART)/banner-short.wav -o $@
 
 build/icon.smdh: $(ART)/icon.png Makefile
 	@mkdir -p build

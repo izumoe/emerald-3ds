@@ -941,9 +941,10 @@ VoxelWeatherClass VoxelWorld_Weather(void)
         return VOXEL_WEATHER_RAIN;
     case WEATHER_FOG_HORIZONTAL:
     case WEATHER_FOG_DIAGONAL:
+        return VOXEL_WEATHER_FOG;
     case WEATHER_UNDERWATER:
     case WEATHER_UNDERWATER_BUBBLES:
-        return VOXEL_WEATHER_FOG;
+        return VOXEL_WEATHER_UNDERWATER;
     case WEATHER_SNOW:
         return VOXEL_WEATHER_PARTICLES;
     case WEATHER_VOLCANIC_ASH:
@@ -978,6 +979,13 @@ float VoxelWorld_WeatherAmount(void)
         if (!gWeatherPtr->sandstormSpritesCreated)
             return 0.0f;
         break;
+    case WEATHER_UNDERWATER:
+    case WEATHER_UNDERWATER_BUBBLES:
+        /* This fog reaches EVA 4, rather than normal fog's 12. */
+        if (!gWeatherPtr->fogHSpritesCreated)
+            return 0.0f;
+        amount = (float)gWeatherPtr->currBlendEVA / 4.0f;
+        return amount > 1.0f ? 1.0f : amount;
     default:
         return 0.0f;
     }
@@ -989,13 +997,45 @@ float VoxelWorld_WeatherAmount(void)
 #endif
 }
 
-/* The bolt's colour map is 19, the storm's own 3 (Thunderstorm_Main). */
+bool VoxelWorld_UnderwaterBubbles(void)
+{
+#ifdef PLATFORM_3DS
+    return GetCurrentWeather() == WEATHER_UNDERWATER_BUBBLES;
+#else
+    return false;
+#endif
+}
+
+/* The bolt's colour map is 19, the storm's own 3 (Thunderstorm_Main). Both
+ * thunderstorms and downpours run that same lightning state machine. */
 float VoxelWorld_Lightning(void)
 {
 #ifdef PLATFORM_3DS
-    if (GetCurrentWeather() != WEATHER_RAIN_THUNDERSTORM || gWeatherPtr->colorMapIndex <= 3)
+    u8 weather = GetCurrentWeather();
+    if ((weather != WEATHER_RAIN_THUNDERSTORM && weather != WEATHER_DOWNPOUR)
+     || gWeatherPtr->colorMapIndex <= 3)
         return 0.0f;
     return gWeatherPtr->colorMapIndex >= 19 ? 1.0f : (float)(gWeatherPtr->colorMapIndex - 3) / 16.0f;
+#else
+    return 0.0f;
+#endif
+}
+
+/* Drought's own setup advances brightness stages 0..6. After the initial
+ * rise the game oscillates the palette for heat; keep the world grade steady
+ * once loaded, rather than making the whole 3D scene visibly jump each time
+ * a discrete palette stage changes. The renderer eases this signal once per
+ * frame when entering or leaving drought. */
+float VoxelWorld_DroughtAmount(void)
+{
+#ifdef PLATFORM_3DS
+    int stage;
+    if (GetCurrentWeather() != WEATHER_DROUGHT || gWeatherPtr->initStep < 4)
+        return 0.0f;
+    if (gWeatherPtr->weatherGfxLoaded)
+        return 1.0f;
+    stage = gWeatherPtr->droughtBrightnessStage;
+    return stage <= 0 ? 0.0f : stage >= 6 ? 1.0f : (float)stage / 6.0f;
 #else
     return 0.0f;
 #endif

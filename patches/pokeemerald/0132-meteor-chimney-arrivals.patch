@@ -1,0 +1,119 @@
+--- a/data/maps/MeteorFalls_1F_1R/scripts.inc
++++ b/data/maps/MeteorFalls_1F_1R/scripts.inc
+@@ -1,5 +1,9 @@
+ MeteorFalls_1F_1R_MapScripts::
+ 	map_script MAP_SCRIPT_ON_LOAD, MeteorFalls_1F_1R_OnLoad
++#ifdef PORT_BRIDGE
++	map_script MAP_SCRIPT_ON_TRANSITION, MeteorFalls_1F_1R_CameraTransition
++	map_script MAP_SCRIPT_ON_FRAME_TABLE, MeteorFalls_1F_1R_CameraFrame
++#endif
+ 	.byte 0
+ 
+ MeteorFalls_1F_1R_OnLoad:
+@@ -349,3 +353,44 @@
+ 	.string "PROF. COZMO: But that TEAM MAGMA…\p"
+ 	.string "What are they going to do with that\n"
+ 	.string "METEORITE at MT. CHIMNEY?$"
++
++#ifdef PORT_BRIDGE
++@ Port reservation: FLAG_UNUSED_0x020 records this first Route 114 reveal.
++MeteorFalls_1F_1R_CameraTransition:
++    setvar VAR_TEMP_7, 0
++    call_if_eq VAR_METEOR_FALLS_STATE, 0, MeteorFalls_1F_1R_CameraArm
++    end
++MeteorFalls_1F_1R_CameraArm:
++    goto_if_set FLAG_UNUSED_0x020, MeteorFalls_1F_1R_CameraArmDone
++    getplayerxy VAR_TEMP_0, VAR_TEMP_1
++    goto_if_lt VAR_TEMP_0, 25, MeteorFalls_1F_1R_CameraArmDone
++    goto_if_lt VAR_TEMP_1, 16, MeteorFalls_1F_1R_CameraArmDone
++    goto_if_gt VAR_TEMP_1, 20, MeteorFalls_1F_1R_CameraArmDone
++    setvar VAR_TEMP_7, 1
++MeteorFalls_1F_1R_CameraArmDone:
++    return
++MeteorFalls_1F_1R_CameraFrame:
++    map_script_2 VAR_TEMP_7, 1, MeteorFalls_1F_1R_CameraArrival
++    .short 0
++MeteorFalls_1F_1R_CameraArrival::
++    lockall
++    setvar VAR_TEMP_7, 0
++    setflag FLAG_UNUSED_0x020
++    delay 60
++    camera_scene
++    @ Reveal the waterfall before a wider bridge view.
++    camera_anchor 9, 10
++    camera_view 1, 100, 48, 0
++    waitcamera
++    camera_view 150, 110, 48, 10
++    waitcamera
++    camera_anchor 11, 13
++    camera_view 1, 130, 48, -20
++    waitcamera
++    camera_hold 75
++    camera_return 120
++    waitcamera
++    camera_end
++    releaseall
++    end
++#endif
+--- a/data/maps/MtChimney/scripts.inc
++++ b/data/maps/MtChimney/scripts.inc
+@@ -1,9 +1,16 @@
+ MtChimney_MapScripts::
+ 	map_script MAP_SCRIPT_ON_RESUME, MtChimney_OnResume
+ 	map_script MAP_SCRIPT_ON_TRANSITION, MtChimney_OnTransition
++#ifdef PORT_BRIDGE
++	map_script MAP_SCRIPT_ON_FRAME_TABLE, MtChimney_CameraFrame
++#endif
+ 	.byte 0
+ 
+ MtChimney_OnTransition:
++#ifdef PORT_BRIDGE
++    setvar VAR_TEMP_7, 0
++    call_if_unset FLAG_DEFEATED_EVIL_TEAM_MT_CHIMNEY, MtChimney_CameraArm
++#endif
+ 	setvar VAR_JAGGED_PASS_ASH_WEATHER, 1
+ 	end
+ 
+@@ -947,3 +954,42 @@
+ 	.string "Actually, it really is hot here.\n"
+ 	.string "I'm overdressed for these parts.$"
+ 
++
++#ifdef PORT_BRIDGE
++@ Port reservation: FLAG_UNUSED_0x021 records the first summit reveal.
++MtChimney_CameraArm:
++    goto_if_set FLAG_UNUSED_0x021, MtChimney_CameraArmDone
++    getplayerxy VAR_TEMP_0, VAR_TEMP_1
++    goto_if_lt VAR_TEMP_0, 16, MtChimney_CameraArmDone
++    goto_if_gt VAR_TEMP_0, 19, MtChimney_CameraArmDone
++    goto_if_lt VAR_TEMP_1, 35, MtChimney_CameraArmDone
++    goto_if_gt VAR_TEMP_1, 38, MtChimney_CameraArmDone
++    setvar VAR_TEMP_7, 1
++MtChimney_CameraArmDone:
++    return
++MtChimney_CameraFrame:
++    map_script_2 VAR_TEMP_7, 1, MtChimney_CameraArrival
++    .short 0
++MtChimney_CameraArrival::
++    lockall
++    setvar VAR_TEMP_7, 0
++    setflag FLAG_UNUSED_0x021
++    delay 60
++    camera_scene
++    @ Look over the crater, then the teams, before returning to the station.
++    camera_anchor 13, 23
++    camera_view 1, 100, 48, 0
++    waitcamera
++    camera_view 150, 105, 48, 10
++    waitcamera
++    camera_anchor 18, 25
++    camera_view 1, 130, 48, -20
++    waitcamera
++    camera_view 180, 140, 50, 0
++    waitcamera
++    camera_return 120
++    waitcamera
++    camera_end
++    releaseall
++    end
++#endif

@@ -869,6 +869,12 @@ static void AnimKey(const VoxelAnimPass *pass, const uint8_t *liveTiles, uint32_
                 b = (b + words[w]) * 2654435761u ^ (b >> 15);
             }
         }
+    if (pass->paletteId < 16)
+        for (unsigned i = 0; i < 16; ++i)
+        {
+            a = (a ^ pass->palette[i]) * 16777619u;
+            b = (b + pass->palette[i]) * 2654435761u ^ (b >> 15);
+        }
     key[0] = a;
     key[1] = b;
 }
@@ -879,6 +885,7 @@ void VoxelAnim_Begin(VoxelAnimPass *pass, const uint8_t work[128])
         sAnimStates[s].valid = false;
     pass->out = pass->pixels;
     pass->state = -1;
+    pass->paletteId = 16;
     memcpy(pass->work, work, sizeof(pass->work));
     memset(pass->primary, 0, sizeof(pass->primary));
     memset(pass->secondary, 0, sizeof(pass->secondary));
@@ -886,6 +893,14 @@ void VoxelAnim_Begin(VoxelAnimPass *pass, const uint8_t work[128])
     memset(pass->hash, 0, sizeof(pass->hash));
     pass->targets = pass->blocks = pass->composed = 0;
     pass->full = false;
+}
+
+void VoxelAnim_SetPalette(VoxelAnimPass *pass, unsigned palette, const uint16_t colors[16])
+{
+    if (palette >= 16 || colors == NULL)
+        return;
+    pass->paletteId = palette;
+    memcpy(pass->palette, colors, sizeof(pass->palette));
 }
 
 void VoxelAnim_Again(VoxelAnimPass *pass)
@@ -1166,12 +1181,14 @@ bool VoxelAnim_AddAtlas(VoxelAnimPass *pass, unsigned pair, const VoxelMapInstan
                 affected = false;
                 break;
             }
-            if (pass->work[tile >> 3] & (1u << (tile & 7)))
+            if ((pass->work[tile >> 3] & (1u << (tile & 7)))
+             || (!shared && (entries[t] >> 12) == pass->paletteId))
                 affected = true;
             if (affected && !shared)
                 break;
         }
-        if (!affected || (cut != NULL && !AnimCutShows(pass, entries, hidden, cut, liveTiles)))
+        if (!affected || (cut != NULL && pass->paletteId >= 16
+                          && !AnimCutShows(pass, entries, hidden, cut, liveTiles)))
             continue;
         if (!AnimAddTarget(pass, pair, m, slot, entries, hidden, cut))
             break;
@@ -1199,6 +1216,12 @@ static void AnimSource(const VoxelAnimPass *pass, unsigned pair, const uint8_t *
     src->secondaryCount = Voxel_MetatileCount(pass->secondary[pair],
                                               NUM_METATILES_TOTAL - NUM_METATILES_IN_PRIMARY);
     BuildColorTable(src);
+    if (!pass->shared[pair] && pass->paletteId < 16)
+        for (unsigned c = 1; c < 16; ++c)
+        {
+            src->texel[pass->paletteId][c] = VoxelGrade_RGBA5551(pass->palette[c]);
+            src->black[pass->paletteId][c] = (pass->palette[c] & 0x7FFF) == 0;
+        }
 }
 
 bool VoxelAnim_Compose(VoxelAnimPass *pass, const uint8_t *liveTiles, bool (*stillTime)(void))

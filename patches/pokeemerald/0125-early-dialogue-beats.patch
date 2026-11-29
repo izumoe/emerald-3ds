@@ -1,0 +1,244 @@
+--- a/data/maps/PetalburgCity_Gym/scripts.inc
++++ b/data/maps/PetalburgCity_Gym/scripts.inc
+@@ -98,7 +98,14 @@
+ #ifdef PORT_BRIDGE
+     call PetalburgCity_Gym_CameraNorman
+ #endif
++#ifdef PORT_BRIDGE
++    msgbox PetalburgCity_Gym_Text_DadGoCollectBadges_CameraSetup, MSGBOX_DEFAULT
++    @ Norman turns from advice to their future battle.
++    camera_orbit 240, 50, -10, 150
++    msgbox PetalburgCity_Gym_Text_DadGoCollectBadges_CameraTurn, MSGBOX_DEFAULT
++#else
+ 	msgbox PetalburgCity_Gym_Text_DadGoCollectBadges, MSGBOX_DEFAULT
++#endif
+ 	setvar VAR_PETALBURG_GYM_STATE, 2
+ #ifdef PORT_BRIDGE
+     camera_return 60
+@@ -1304,6 +1311,27 @@
+ 	.string "But that's only after you become\n"
+ 	.string "stronger.$"
+ 
++#ifdef PORT_BRIDGE
++PetalburgCity_Gym_Text_DadGoCollectBadges_CameraSetup:
++	.string "DAD: Now…\p"
++	.string "{PLAYER}, if you want to become a\n"
++	.string "strong TRAINER, here's my advice.\p"
++	.string "Head for RUSTBORO CITY beyond this\n"
++	.string "town.\p"
++	.string "There, you should challenge\n"
++	.string "the GYM LEADER, ROXANNE.\p"
++	.string "After her, go on to other POKéMON\n"
++	.string "GYMS and defeat their LEADERS.\p"
++	.string "Collect BADGES from them,\n"
++	.string "understood?$"
++
++PetalburgCity_Gym_Text_DadGoCollectBadges_CameraTurn:
++	.string "Of course, I'm a GYM LEADER, too.\n"
++	.string "We'll battle one day, {PLAYER}.\p"
++	.string "But that's only after you become\n"
++	.string "stronger.$"
++#endif
++
+ PetalburgCity_Gym_Text_NormanGoToRustboro:
+ 	.string "DAD: Hm? Aren't you going to the\n"
+ 	.string "POKéMON GYM in RUSTBORO CITY?\p"
+--- a/data/maps/PetalburgCity_WallysHouse/scripts.inc
++++ b/data/maps/PetalburgCity_WallysHouse/scripts.inc
+@@ -24,7 +24,14 @@
+     camera_orbit 72, 55, -4, 55
+     waitcamera
+ #endif
++#ifdef PORT_BRIDGE
++    msgbox PetalburgCity_WallysHouse_Text_PleaseExcuseUs_CameraSetup, MSGBOX_DEFAULT
++    @ Wally’s father moves from thanks to the gift.
++    camera_orbit 210, 50, -8, 35
++    msgbox PetalburgCity_WallysHouse_Text_PleaseExcuseUs_CameraTurn, MSGBOX_DEFAULT
++#else
+ 	msgbox PetalburgCity_WallysHouse_Text_PleaseExcuseUs, MSGBOX_DEFAULT
++#endif
+ 	giveitem ITEM_HM_SURF
+ 	setflag FLAG_RECEIVED_HM_SURF
+ 	msgbox PetalburgCity_WallysHouse_Text_SurfGoAllSortsOfPlaces, MSGBOX_DEFAULT
+@@ -112,6 +119,27 @@
+ 	.string "This isn't a bribe or anything, but\n"
+ 	.string "I'd really like you to have this.$"
+ 
++#ifdef PORT_BRIDGE
++PetalburgCity_WallysHouse_Text_PleaseExcuseUs_CameraSetup:
++	.string "{PLAYER}{KUN}! Please excuse us for\n"
++	.string "dragging you here this way.\p"
++	.string "But our WALLY's become very healthy\n"
++	.string "since he went to VERDANTURF TOWN.\p"
++	.string "We owe it all to you!\p"
++	.string "When WALLY left town, you helped\n"
++	.string "him catch a POKéMON, right?\p"
++	.string "I think that made WALLY really\n"
++	.string "happy.\p"
++	.string "Actually, not just WALLY.\n"
++	.string "It made me, his father, happy too.\p"
++	.string "Happy that he's gained such a great\n"
++	.string "friend as you.$"
++
++PetalburgCity_WallysHouse_Text_PleaseExcuseUs_CameraTurn:
++	.string "This isn't a bribe or anything, but\n"
++	.string "I'd really like you to have this.$"
++#endif
++
+ PetalburgCity_WallysHouse_Text_SurfGoAllSortsOfPlaces:
+ 	.string "If your POKéMON can SURF, you'll be\n"
+ 	.string "able to go to all sorts of places.$"
+--- a/data/maps/Route103/scripts.inc
++++ b/data/maps/Route103/scripts.inc
+@@ -45,7 +45,14 @@
+ #ifdef PORT_BRIDGE
+     camera_orbit 90, 55, -2, 35
+ #endif
++#ifdef PORT_BRIDGE
++    msgbox Route103_Text_MayLetsBattle_CameraSetup, MSGBOX_DEFAULT
++    @ May turns the reunion into a challenge.
++    camera_orbit 180, 50, -6, 40
++    msgbox Route103_Text_MayLetsBattle_CameraTurn, MSGBOX_DEFAULT
++#else
+ 	msgbox Route103_Text_MayLetsBattle, MSGBOX_DEFAULT
++#endif
+ #ifdef PORT_BRIDGE
+     @ The shared battle-start rule takes over from this displayed pose.
+     waitcamera
+@@ -72,7 +79,14 @@
+ #ifdef PORT_BRIDGE
+     camera_orbit 90, 55, -2, 35
+ #endif
++#ifdef PORT_BRIDGE
++    msgbox Route103_Text_BrendanLetsBattle_CameraSetup, MSGBOX_DEFAULT
++    @ Brendan turns the reunion into a challenge.
++    camera_orbit 180, 50, -6, 40
++    msgbox Route103_Text_BrendanLetsBattle_CameraTurn, MSGBOX_DEFAULT
++#else
+ 	msgbox Route103_Text_BrendanLetsBattle, MSGBOX_DEFAULT
++#endif
+ #ifdef PORT_BRIDGE
+     @ The shared battle-start rule takes over from this displayed pose.
+     waitcamera
+@@ -351,6 +365,19 @@
+ 	.string "battle!\p"
+ 	.string "I'll give you a taste of what being\n"
+ 	.string "a TRAINER is like.$"
++
++#ifdef PORT_BRIDGE
++Route103_Text_MayLetsBattle_CameraSetup:
++	.string "Oh, hi, {PLAYER}{KUN}!\p"
++	.string "…Oh, I see, my dad gave you\n"
++	.string "a POKéMON as a gift.$"
++
++Route103_Text_MayLetsBattle_CameraTurn:
++	.string "Since we're here, let's have a quick\n"
++	.string "battle!\p"
++	.string "I'll give you a taste of what being\n"
++	.string "a TRAINER is like.$"
++#endif
+ 
+ Route103_Text_MayDefeated:
+ 	.string "Wow! That's great!\n"
+@@ -378,6 +405,18 @@
+ 	.string "I'll teach you what being a TRAINER's\n"
+ 	.string "about!$"
+ 
++#ifdef PORT_BRIDGE
++Route103_Text_BrendanLetsBattle_CameraSetup:
++	.string "Hey, it's {PLAYER}!\p"
++	.string "…Oh, yeah, Dad gave you a POKéMON.$"
++
++Route103_Text_BrendanLetsBattle_CameraTurn:
++	.string "Since we're here, how about a little\n"
++	.string "battle?\p"
++	.string "I'll teach you what being a TRAINER's\n"
++	.string "about!$"
++#endif
++
+ Route103_Text_BrendanDefeated:
+ 	.string "Huh, {PLAYER}, you're not too shabby.$"
+ 
+--- a/data/maps/RustboroCity_DevonCorp_3F/scripts.inc
++++ b/data/maps/RustboroCity_DevonCorp_3F/scripts.inc
+@@ -112,7 +112,14 @@
+ 	setflag FLAG_SYS_POKENAV_GET
+ 	setflag FLAG_RECEIVED_POKENAV
+ 	setflag FLAG_HIDE_RUSTBORO_CITY_POKEMON_SCHOOL_SCOTT
++#ifdef PORT_BRIDGE
++    msgbox RustboroCity_DevonCorp_3F_Text_MrStoneExplainPokenavRestUp_CameraSetup, MSGBOX_DEFAULT
++    @ Mr. Stone changes from the device to the warning.
++    camera_orbit 240, 55, -6, 150
++    msgbox RustboroCity_DevonCorp_3F_Text_MrStoneExplainPokenavRestUp_CameraTurn, MSGBOX_DEFAULT
++#else
+ 	msgbox RustboroCity_DevonCorp_3F_Text_MrStoneExplainPokenavRestUp, MSGBOX_DEFAULT
++#endif
+ 	closemessage
+ 	call Common_EventScript_OutOfCenterPartyHeal
+ 	msgbox RustboroCity_DevonCorp_3F_Text_MrStoneGoWithCautionAndCare, MSGBOX_DEFAULT
+@@ -316,6 +323,25 @@
+ 	.string "have been making trouble far and wide.\p"
+ 	.string "I think it would be best if you rested\n"
+ 	.string "up before you go on your way.$"
++
++#ifdef PORT_BRIDGE
++RustboroCity_DevonCorp_3F_Text_MrStoneExplainPokenavRestUp_CameraSetup:
++	.string "MR. STONE: That device…\p"
++	.string "It's a POKéMON NAVIGATOR, or POKéNAV\n"
++	.string "for short.\p"
++	.string "It's an indispensable tool for any\n"
++	.string "TRAINER on an adventure.\p"
++	.string "It has a map of the HOENN region.\p"
++	.string "You can check the locations of\n"
++	.string "DEWFORD and SLATEPORT easily!$"
++
++RustboroCity_DevonCorp_3F_Text_MrStoneExplainPokenavRestUp_CameraTurn:
++	.string "By the way, I've heard that sinister\n"
++	.string "criminals--MAGMA and AQUA, I believe--\l"
++	.string "have been making trouble far and wide.\p"
++	.string "I think it would be best if you rested\n"
++	.string "up before you go on your way.$"
++#endif
+ 
+ RustboroCity_DevonCorp_3F_Text_MrStoneGoWithCautionAndCare:
+ 	.string "MR. STONE: Well, then, {PLAYER}{KUN},\n"
+--- a/data/maps/MtChimney/scripts.inc
++++ b/data/maps/MtChimney/scripts.inc
+@@ -104,7 +104,14 @@
+     waitcamera
+     camera_view 900, 50, 34, 35
+ #endif
++#ifdef PORT_BRIDGE
++    msgbox MtChimney_Text_ArchieThankYou_CameraSetup, MSGBOX_DEFAULT
++    @ Archie turns from thanks to questioning the player.
++    camera_view 210, 55, 34, 50
++    msgbox MtChimney_Text_ArchieThankYou_CameraTurn, MSGBOX_DEFAULT
++#else
+ 	msgbox MtChimney_Text_ArchieThankYou, MSGBOX_DEFAULT
++#endif
+ 	closemessage
+ #ifdef PORT_BRIDGE
+     camera_pair LOCALID_PLAYER, LOCALID_PLAYER
+@@ -766,6 +773,22 @@
+ 	.string "our pursuit of TEAM MAGMA.\p"
+ 	.string "{PLAYER}, we shall meet again!$"
+ 
++#ifdef PORT_BRIDGE
++MtChimney_Text_ArchieThankYou_CameraSetup:
++	.string "ARCHIE: {PLAYER}!\n"
++	.string "Thank you!\p"
++	.string "With your help, we thwarted TEAM\n"
++	.string "MAGMA's destructive plan!$"
++
++MtChimney_Text_ArchieThankYou_CameraTurn:
++	.string "But… You…\n"
++	.string "Whose side are you on?\p"
++	.string "Ah, it doesn't matter.\p"
++	.string "We will remain vigilant and keep up\n"
++	.string "our pursuit of TEAM MAGMA.\p"
++	.string "{PLAYER}, we shall meet again!$"
++#endif
++
+ MtChimney_Text_MagmaOutnumbersUs:
+ 	.string "Darn… TEAM MAGMA outnumbers us!\n"
+ 	.string "We can't keep up with them!$"

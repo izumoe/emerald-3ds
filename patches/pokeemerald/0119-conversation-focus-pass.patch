@@ -1,0 +1,51 @@
+--- a/data/maps/GraniteCave_StevensRoom/scripts.inc
++++ b/data/maps/GraniteCave_StevensRoom/scripts.inc
+@@ -10,6 +10,8 @@
+     camera_height -4
+     camera_orbit 72, 60, -2, 55
+     waitcamera
++    @ Steven receives the letter; keep his face the focal plane.
++    camera_focus LOCALID_GRANITE_CAVE_STEVEN, 120
+ #endif
+ 	msgbox GraniteCave_StevensRoom_Text_ImStevenLetterForMe, MSGBOX_DEFAULT
+ 	setvar VAR_0x8004, ITEM_LETTER
+@@ -35,6 +37,7 @@
+ 	closemessage
+ 
+ #ifdef PORT_BRIDGE
++    camera_focus LOCALID_PLAYER, 60
+     camera_pair LOCALID_PLAYER, LOCALID_PLAYER
+     camera_offset 0, 16
+     camera_orbit 60, 50, -4, 150
+--- a/data/maps/RustboroCity_Gym/scripts.inc
++++ b/data/maps/RustboroCity_Gym/scripts.inc
+@@ -12,6 +12,8 @@
+     camera_orbit 1, 55, -6, 138
+     waitcamera
+     fadescreenspeed FADE_FROM_BLACK, 0
++    @ Isolate Roxanne for the introduction; the subsequent angle change remains.
++    camera_focus 1, 90
+     msgbox RustboroCity_Gym_Text_CameraIntroduction, MSGBOX_DEFAULT
+     msgbox RustboroCity_Gym_Text_CameraSchool, MSGBOX_DEFAULT
+     camera_orbit 90, 55, -6, 42
+--- a/data/maps/Route120/scripts.inc
++++ b/data/maps/Route120/scripts.inc
+@@ -160,6 +160,7 @@
+     camera_height -4
+     camera_orbit 72, 60, -4, 125
+     waitcamera
++    camera_focus LOCALID_ROUTE120_STEVEN, 120
+     camera_orbit 600, 55, -4, 125
+ #endif
+ 	goto_if_set FLAG_NOT_READY_FOR_BATTLE_ROUTE_120, Route120_EventScript_StevenAskReadyForBattle
+@@ -188,6 +189,10 @@
+ Route120_EventScript_StevenBattleKecleon::
+ 	msgbox Route120_Text_StevenShowMeYourPower, MSGBOX_DEFAULT
+ 	closemessage
++#ifdef PORT_BRIDGE
++    @ The player's approach shifts attention to the unseen obstacle.
++    camera_focus LOCALID_PLAYER, 90
++#endif
+ 	call_if_eq VAR_FACING, DIR_NORTH, Route120_EventScript_PlayerApproachKecleonNorth
+ 	call_if_eq VAR_FACING, DIR_WEST, Route120_EventScript_PlayerApproachKecleonWest
+ 	applymovement LOCALID_ROUTE120_STEVEN, Common_Movement_WalkInPlaceFasterLeft

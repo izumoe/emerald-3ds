@@ -1,0 +1,146 @@
+--- a/src/main_menu.c
++++ b/src/main_menu.c
+@@ -804,8 +804,12 @@
+         {
+             case SAVE_STATUS_OK:
+                 tMenuType = HAS_SAVED_GAME;
++#ifdef PORT_BRIDGE
++                tMenuType++; // Offline gifts do not need a wireless adapter or questionnaire.
++#else
+                 if (IsMysteryGiftEnabled())
+                     tMenuType++;
++#endif
+                 gTasks[taskId].func = Task_MainMenuCheckBattery;
+                 break;
+             case SAVE_STATUS_CORRUPT:
+@@ -817,8 +821,12 @@
+                 CreateMainMenuErrorWindow(gText_SaveFileCorrupted);
+                 gTasks[taskId].func = Task_WaitForSaveFileErrorWindow;
+                 tMenuType = HAS_SAVED_GAME;
++#ifdef PORT_BRIDGE
++                tMenuType++;
++#else
+                 if (IsMysteryGiftEnabled() == TRUE)
+                     tMenuType++;
++#endif
+                 break;
+             case SAVE_STATUS_EMPTY:
+             default:
+@@ -1101,6 +1109,88 @@
+     }
+ }
+ 
++#ifdef PORT_BRIDGE
++// A local, offline ticket selector. Selecting a gift continues the saved game;
++// the field bridge queues it for the Pokemon Center delivery man.
++extern u8 gPortPendingGift;
++static const u8 sPortGiftQuestion[] = _("Which gift do you want?");
++static const u8 sPortGiftAurora[] = _("AURORATICKET");
++static const u8 sPortGiftMystic[] = _("MYSTICTICKET");
++static const u8 sPortGiftEon[] = _("EON TICKET");
++
++static void Task_PortGiftContinue(u8 taskId)
++{
++    if (gPaletteFade.active)
++        return;
++    FreeAllWindowBuffers();
++    sCurrItemAndOptionMenuCheck = 0;
++    SetMainCallback2(CB2_ContinueSavedGame);
++    DestroyTask(taskId);
++}
++
++static void Task_PortGiftCancel(u8 taskId)
++{
++    if (gPaletteFade.active)
++        return;
++    FreeAllWindowBuffers();
++    sCurrItemAndOptionMenuCheck = 0;
++    SetMainCallback2(CB2_InitMainMenu);
++    DestroyTask(taskId);
++}
++
++static void Task_PortGiftInput(u8 taskId)
++{
++    s16 *data = gTasks[taskId].data;
++    if (gPaletteFade.active)
++        return;
++    if (JOY_NEW(DPAD_UP) && tCurrItem > 1)
++    {
++        tCurrItem--;
++        PlaySE(SE_SELECT);
++    }
++    else if (JOY_NEW(DPAD_DOWN) && tCurrItem < 3)
++    {
++        tCurrItem++;
++        PlaySE(SE_SELECT);
++    }
++    else if (JOY_NEW(B_BUTTON))
++    {
++        PlaySE(SE_SELECT);
++        BeginNormalPaletteFade(PALETTES_ALL, 0, 0, 16, RGB_BLACK);
++        gTasks[taskId].func = Task_PortGiftCancel;
++        return;
++    }
++    else if (JOY_NEW(A_BUTTON))
++    {
++        PlaySE(SE_SELECT);
++        gPortPendingGift = tCurrItem;
++        BeginNormalPaletteFade(PALETTES_ALL, 0, 0, 16, RGB_BLACK);
++        gTasks[taskId].func = Task_PortGiftContinue;
++        return;
++    }
++    HighlightSelectedMainMenuItem(HAS_MYSTERY_GIFT, tCurrItem, FALSE);
++}
++
++static void StartPortGiftMenu(u8 taskId)
++{
++    const u8 *texts[] = {sPortGiftQuestion, sPortGiftAurora, sPortGiftMystic, sPortGiftEon};
++    u8 i;
++    for (i = 0; i < ARRAY_COUNT(texts); i++)
++    {
++        u8 windowId = i + 2;
++        FillWindowPixelBuffer(windowId, PIXEL_FILL(0xA));
++        AddTextPrinterParameterized3(windowId, FONT_NORMAL, 0, 1, sTextColor_Headers, TEXT_SKIP_DRAW, texts[i]);
++        PutWindowTilemap(windowId);
++        CopyWindowToVram(windowId, COPYWIN_GFX);
++        DrawMainMenuWindowBorder(&sWindowTemplates_MainMenu[windowId], MAIN_MENU_BORDER_TILE);
++    }
++    gTasks[taskId].tCurrItem = 1;
++    HighlightSelectedMainMenuItem(HAS_MYSTERY_GIFT, 1, FALSE);
++    BeginNormalPaletteFade(PALETTES_ALL, 0, 16, 0, RGB_BLACK);
++    gTasks[taskId].func = Task_PortGiftInput;
++}
++#endif
++
+ static void Task_HandleMainMenuAPressed(u8 taskId)
+ {
+     bool8 wirelessAdapterConnected;
+@@ -1161,11 +1251,13 @@
+                         break;
+                     case 2:
+                         action = ACTION_MYSTERY_GIFT;
++#ifndef PORT_BRIDGE
+                         if (!wirelessAdapterConnected)
+                         {
+                             action = ACTION_INVALID;
+                             gTasks[taskId].tMenuType = HAS_NO_SAVED_GAME;
+                         }
++#endif
+                         break;
+                     case 3:
+                         action = ACTION_OPTION;
+@@ -1258,9 +1350,14 @@
+                 DestroyTask(taskId);
+                 break;
+             case ACTION_MYSTERY_GIFT:
++#ifdef PORT_BRIDGE
++                StartPortGiftMenu(taskId);
++                return; // The selector owns the current window buffers.
++#else
+                 SetMainCallback2(CB2_InitMysteryGift);
+                 DestroyTask(taskId);
+                 break;
++#endif
+             case ACTION_MYSTERY_EVENTS:
+                 SetMainCallback2(CB2_InitMysteryEventMenu);
+                 DestroyTask(taskId);

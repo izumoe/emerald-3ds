@@ -1,0 +1,311 @@
+--- a/src/script_menu.c
++++ b/src/script_menu.c
+@@ -15,6 +15,9 @@
+ #include "text.h"
+ #include "constants/field_specials.h"
+ #include "constants/items.h"
++#ifdef PLATFORM_3DS
++#include "constants/layouts.h"
++#endif
+ #include "constants/script_menu.h"
+ #include "constants/songs.h"
+ 
+@@ -22,6 +25,38 @@
+ 
+ static EWRAM_DATA u8 sProcessInputDelay = 0;
+ 
++#ifdef PLATFORM_3DS
++/* Services are available only at Pokemon Center PCs after meeting each person. */
++static u8 sPcMoveServices;
++static const u8 sText_SearchBoxes[] = _("SEARCH BOXES");
++static const u8 sText_MoveReminderService[] = _("CALL MOVE REMINDER");
++static const u8 sText_MoveDeleterService[] = _("CALL MOVE DELETER");
++
++static u8 CtrPcMoveServices(u16 layout, bool8 metReminder, bool8 metDeleter)
++{
++    if (layout != LAYOUT_POKEMON_CENTER_1F && layout != LAYOUT_LAVARIDGE_TOWN_POKEMON_CENTER_1F)
++        return 0;
++    return (metReminder ? 1 : 0) | (metDeleter ? 2 : 0);
++}
++
++static u8 CtrPcMoveServiceResult(u8 selection, bool8 champion, u8 services)
++{
++    u8 next = champion ? 3 : 2;
++    if (selection == next++) return 6;
++    if (services & 1)
++    {
++        if (selection == next) return 4;
++        ++next;
++    }
++    if (services & 2)
++    {
++        if (selection == next) return 5;
++        ++next;
++    }
++    return selection == next ? 3 : selection;
++}
++#endif
++
+ static u8 sLilycoveSSTidalSelections[SSTIDAL_SELECTION_COUNT];
+ 
+ static void Task_HandleMultichoiceInput(u8 taskId);
+@@ -185,6 +220,10 @@
+                 }
+                 else
+                 {
++#ifdef PLATFORM_3DS
++                    if (tMultichoiceId == MULTI_PC)
++                        selection = CtrPcMoveServiceResult(selection, FlagGet(FLAG_SYS_GAME_CLEAR), sPcMoveServices);
++#endif
+                     gSpecialVar_Result = selection;
+                 }
+                 ClearToTransparentAndRemoveWindow(tWindowId);
+@@ -334,6 +373,10 @@
+     u8 windowId;
+     int i;
+ 
++#ifdef PLATFORM_3DS
++    sPcMoveServices = CtrPcMoveServices(gMapHeader.mapLayoutId, FlagGet(FLAG_UNUSED_0x919), FlagGet(FLAG_UNUSED_0x91A));
++#endif
++
+     for (i = 0; i < ARRAY_COUNT(sPCNameStrings); i++)
+     {
+         pixelWidth = DisplayTextAndGetWidth(sPCNameStrings[i], pixelWidth);
+@@ -344,9 +387,41 @@
+         pixelWidth = DisplayTextAndGetWidth(gText_HallOfFame, pixelWidth);
+     }
+ 
++#ifdef PLATFORM_3DS
++    pixelWidth = DisplayTextAndGetWidth(sText_SearchBoxes, pixelWidth);
++    if (sPcMoveServices & 1)
++        pixelWidth = DisplayTextAndGetWidth(sText_MoveReminderService, pixelWidth);
++    if (sPcMoveServices & 2)
++        pixelWidth = DisplayTextAndGetWidth(sText_MoveDeleterService, pixelWidth);
++#endif
++
+     width = ConvertPixelWidthToTileWidth(pixelWidth);
+ 
+     // Include Hall of Fame option if player is champion
++#ifdef PLATFORM_3DS
++    {
++        bool8 champion = FlagGet(FLAG_SYS_GAME_CLEAR);
++        u8 nextY = champion ? 49 : 33;
++        numChoices = (champion ? 5 : 4) + ((sPcMoveServices & 1) != 0) + ((sPcMoveServices & 2) != 0);
++        windowId = CreateWindowFromRect(0, 0, width, numChoices * 2);
++        SetStandardWindowBorderStyle(windowId, FALSE);
++        if (champion)
++            AddTextPrinterParameterized(windowId, FONT_NORMAL, gText_HallOfFame, x, 33, TEXT_SKIP_DRAW, NULL);
++        AddTextPrinterParameterized(windowId, FONT_NORMAL, sText_SearchBoxes, x, nextY, TEXT_SKIP_DRAW, NULL);
++        nextY += 16;
++        if (sPcMoveServices & 1)
++        {
++            AddTextPrinterParameterized(windowId, FONT_NORMAL, sText_MoveReminderService, x, nextY, TEXT_SKIP_DRAW, NULL);
++            nextY += 16;
++        }
++        if (sPcMoveServices & 2)
++        {
++            AddTextPrinterParameterized(windowId, FONT_NORMAL, sText_MoveDeleterService, x, nextY, TEXT_SKIP_DRAW, NULL);
++            nextY += 16;
++        }
++        AddTextPrinterParameterized(windowId, FONT_NORMAL, gText_LogOff, x, nextY, TEXT_SKIP_DRAW, NULL);
++    }
++#else
+     if (FlagGet(FLAG_SYS_GAME_CLEAR))
+     {
+         numChoices = 4;
+@@ -362,6 +437,7 @@
+         SetStandardWindowBorderStyle(windowId, FALSE);
+         AddTextPrinterParameterized(windowId, FONT_NORMAL, gText_LogOff, x, 33, TEXT_SKIP_DRAW, NULL);
+     }
++#endif
+ 
+     // Change PC name if player has met Lanette
+     if (FlagGet(FLAG_SYS_PC_LANETTE))
+--- a/src/item_menu.c
++++ b/src/item_menu.c
+@@ -57,6 +57,7 @@
+ #include "item_icon.h"
+ #include "3ds_game_views.h"
+ #include "3ds_locale.h"
++u16 CtrFavorites_Register(u16 oldItem, u16 newItem);
+ #endif
+ 
+ #define TAG_POCKET_SCROLL_ARROW 110
+@@ -2003,10 +2004,14 @@
+     u16 *scrollPos = &gBagPosition.scrollPosition[gBagPosition.pocket];
+     u16 *cursorPos = &gBagPosition.cursorPosition[gBagPosition.pocket];
+ 
+-    if (gSaveBlock1Ptr->registeredItem == gSpecialVar_ItemId)
+-        gSaveBlock1Ptr->registeredItem = ITEM_NONE;
+-    else
+-        gSaveBlock1Ptr->registeredItem = gSpecialVar_ItemId;
++    {
++        u16 oldItem = gSaveBlock1Ptr->registeredItem;
++        u16 newItem = oldItem == gSpecialVar_ItemId ? ITEM_NONE : gSpecialVar_ItemId;
++#ifdef PLATFORM_3DS
++        newItem = CtrFavorites_Register(oldItem, newItem);
++#endif
++        gSaveBlock1Ptr->registeredItem = newItem;
++    }
+     DestroyListMenuTask(tListTaskId, scrollPos, cursorPos);
+     LoadBagItemListBuffers(gBagPosition.pocket);
+     tListTaskId = ListMenuInit(&gMultiuseListMenuTemplate, *scrollPos, *cursorPos);
+--- a/data/scripts/pc.inc
++++ b/data/scripts/pc.inc
+@@ -21,9 +21,24 @@
+ 	case 1, EventScript_AccessPlayersPC
+ 	case 2, EventScript_AccessHallOfFame
+ 	case 3, EventScript_TurnOffPC
++	case 4, FallarborTown_MoveRelearnersHouse_EventScript_PortPCTutor
++	case 5, LilycoveCity_MoveDeletersHouse_EventScript_PortPCDeleter
++#ifdef PORT_BRIDGE
++	case 6, EventScript_PortSearchBoxes
++#endif
+ 	case MULTI_B_PRESSED, EventScript_TurnOffPC
+ 	end
+ 
++#ifdef PORT_BRIDGE
++EventScript_PortSearchBoxes::
++	specialvar VAR_RESULT, Port_BeginBoxSearch
++	goto_if_eq VAR_RESULT, FALSE, EventScript_PCMainMenu
++	waitstate
++	goto_if_eq VAR_RESULT, 2, EventScript_AccessPokemonStorage
++	goto EventScript_PCMainMenu
++	end
++#endif
++
+ EventScript_AccessPlayersPC::
+ 	playse SE_PC_LOGIN
+ 	msgbox gText_AccessedPlayersPC, MSGBOX_DEFAULT
+--- a/data/specials.inc
++++ b/data/specials.inc
+@@ -583,4 +583,5 @@
+ #ifdef PORT_BRIDGE
+     def_special Port_HasPromoGift
+     def_special Port_DeliverPromoGift
++    def_special Port_BeginBoxSearch
+ #endif
+--- a/data/maps/FallarborTown_MoveRelearnersHouse/scripts.inc
++++ b/data/maps/FallarborTown_MoveRelearnersHouse/scripts.inc
+@@ -3,6 +3,7 @@
+ 
+ FallarborTown_MoveRelearnersHouse_EventScript_MoveRelearner::
+ 	lockall
++	setflag FLAG_UNUSED_0x919 @ Port: the tutor can now be contacted at a Pokémon Center PC.
+ 	applymovement LOCALID_MOVE_RELEARNER, Common_Movement_FacePlayer
+ 	waitmovement 0
+ 	goto_if_set FLAG_TEMP_1, FallarborTown_MoveRelearnersHouse_EventScript_AskTeachMove
+@@ -95,3 +96,51 @@
+ 	.string "Hunh? There isn't a single move that\n"
+ 	.string "I can teach an EGG.$"
+ 
++@ The PC service uses the same party picker, move picker, and payment as
++@ the tutor in person. The scale is removed only after a move is learned.
++FallarborTown_MoveRelearnersHouse_EventScript_PortPCTutor::
++	playse SE_PC_LOGIN
++	msgbox FallarborTown_MoveRelearnersHouse_Text_PortPCHello, MSGBOX_YESNO
++	goto_if_eq VAR_RESULT, NO, FallarborTown_MoveRelearnersHouse_EventScript_PortPCEnd
++	checkitem ITEM_HEART_SCALE
++	goto_if_eq VAR_RESULT, FALSE, FallarborTown_MoveRelearnersHouse_EventScript_PortPCNoScale
++FallarborTown_MoveRelearnersHouse_EventScript_PortPCChoose::
++	msgbox FallarborTown_MoveRelearnersHouse_Text_TutorWhichMon, MSGBOX_DEFAULT
++	special ChooseMonForMoveRelearner
++	waitstate
++	goto_if_eq VAR_0x8004, PARTY_NOTHING_CHOSEN, FallarborTown_MoveRelearnersHouse_EventScript_PortPCEnd
++	special IsSelectedMonEgg
++	goto_if_eq VAR_RESULT, TRUE, FallarborTown_MoveRelearnersHouse_EventScript_PortPCEgg
++	goto_if_eq VAR_0x8005, 0, FallarborTown_MoveRelearnersHouse_EventScript_PortPCNoMove
++	msgbox FallarborTown_MoveRelearnersHouse_Text_TeachWhichMove, MSGBOX_DEFAULT
++	special TeachMoveRelearnerMove
++	waitstate
++	goto_if_eq VAR_0x8004, 0, FallarborTown_MoveRelearnersHouse_EventScript_PortPCChoose
++	removeitem ITEM_HEART_SCALE
++	msgbox FallarborTown_MoveRelearnersHouse_Text_PortPCPaid, MSGBOX_DEFAULT
++	goto FallarborTown_MoveRelearnersHouse_EventScript_PortPCEnd
++FallarborTown_MoveRelearnersHouse_EventScript_PortPCEgg::
++	msgbox FallarborTown_MoveRelearnersHouse_Text_CantTeachEgg, MSGBOX_DEFAULT
++	goto FallarborTown_MoveRelearnersHouse_EventScript_PortPCChoose
++FallarborTown_MoveRelearnersHouse_EventScript_PortPCNoMove::
++	msgbox FallarborTown_MoveRelearnersHouse_Text_DontHaveMoveToTeachPokemon, MSGBOX_DEFAULT
++	goto FallarborTown_MoveRelearnersHouse_EventScript_PortPCChoose
++FallarborTown_MoveRelearnersHouse_EventScript_PortPCNoScale::
++	msgbox FallarborTown_MoveRelearnersHouse_Text_PortPCNoScale, MSGBOX_DEFAULT
++FallarborTown_MoveRelearnersHouse_EventScript_PortPCEnd::
++	goto EventScript_PCMainMenu
++	end
++
++FallarborTown_MoveRelearnersHouse_Text_PortPCHello:
++	.string "Hello? It's the MOVE TUTOR.\p"
++	.string "I can help a POKéMON remember a move\n"
++	.string "for one HEART SCALE. Shall we begin?$"
++
++FallarborTown_MoveRelearnersHouse_Text_PortPCNoScale:
++	.string "You'll need a HEART SCALE.\n"
++	.string "Come back when you have one!$"
++
++FallarborTown_MoveRelearnersHouse_Text_PortPCPaid:
++	.string "One HEART SCALE was sent to the\n"
++	.string "MOVE TUTOR. Thank you!$"
++
+--- a/data/maps/LilycoveCity_MoveDeletersHouse/scripts.inc
++++ b/data/maps/LilycoveCity_MoveDeletersHouse/scripts.inc
+@@ -3,6 +3,7 @@
+ 
+ LilycoveCity_MoveDeletersHouse_EventScript_MoveDeleter::
+ 	lockall
++	setflag FLAG_UNUSED_0x91A @ Port: unlock this person's Pokemon Center PC service.
+ 	applymovement LOCALID_MOVE_DELETER, Common_Movement_FacePlayer
+ 	waitmovement 0
+ 	msgbox LilycoveCity_MoveDeletersHouse_Text_ICanMakeMonForgetMove, MSGBOX_YESNO
+@@ -104,3 +105,51 @@
+ 	.string "Your {STR_VAR_1} doesn't seem willing\n"
+ 	.string "to forget SURF.$"
+ 
++@ Use the original deleter's party picker, confirmation, and Surf safeguard.
++@ Every exit returns to the PC menu, which keeps control of the PC session.
++LilycoveCity_MoveDeletersHouse_EventScript_PortPCDeleter::
++	playse SE_PC_LOGIN
++	msgbox LilycoveCity_MoveDeletersHouse_Text_PortPCHello, MSGBOX_YESNO
++	goto_if_eq VAR_RESULT, NO, LilycoveCity_MoveDeletersHouse_EventScript_PortPCEnd
++LilycoveCity_MoveDeletersHouse_EventScript_PortPCChoose::
++	msgbox LilycoveCity_MoveDeletersHouse_Text_WhichMonShouldForget, MSGBOX_DEFAULT
++	special ChoosePartyMon
++	waitstate
++	goto_if_eq VAR_0x8004, PARTY_NOTHING_CHOSEN, LilycoveCity_MoveDeletersHouse_EventScript_PortPCEnd
++	special IsSelectedMonEgg
++	goto_if_eq VAR_RESULT, TRUE, LilycoveCity_MoveDeletersHouse_EventScript_PortPCEgg
++	special GetNumMovesSelectedMonHas
++	goto_if_eq VAR_RESULT, 1, LilycoveCity_MoveDeletersHouse_EventScript_PortPCOneMove
++	msgbox LilycoveCity_MoveDeletersHouse_Text_WhichMoveShouldBeForgotten, MSGBOX_DEFAULT
++	fadescreen FADE_TO_BLACK
++	special MoveDeleterChooseMoveToForget
++	fadescreen FADE_FROM_BLACK
++	goto_if_eq VAR_0x8005, MAX_MON_MOVES, LilycoveCity_MoveDeletersHouse_EventScript_PortPCChoose
++	special BufferMoveDeleterNicknameAndMove
++	msgbox LilycoveCity_MoveDeletersHouse_Text_MonsMoveShouldBeForgotten, MSGBOX_YESNO
++	goto_if_eq VAR_RESULT, NO, LilycoveCity_MoveDeletersHouse_EventScript_PortPCEnd
++	special IsLastMonThatKnowsSurf
++	goto_if_eq VAR_RESULT, TRUE, LilycoveCity_MoveDeletersHouse_EventScript_PortPCLastSurf
++	special MoveDeleterForgetMove
++	playfanfare MUS_MOVE_DELETED
++	waitfanfare
++	msgbox LilycoveCity_MoveDeletersHouse_Text_MonHasForgottenMove, MSGBOX_DEFAULT
++	goto LilycoveCity_MoveDeletersHouse_EventScript_PortPCEnd
++LilycoveCity_MoveDeletersHouse_EventScript_PortPCOneMove::
++	special BufferMoveDeleterNicknameAndMove
++	msgbox LilycoveCity_MoveDeletersHouse_Text_MonOnlyKnowsOneMove, MSGBOX_DEFAULT
++	goto LilycoveCity_MoveDeletersHouse_EventScript_PortPCEnd
++LilycoveCity_MoveDeletersHouse_EventScript_PortPCEgg::
++	msgbox LilycoveCity_MoveDeletersHouse_Text_EggCantForgetMoves, MSGBOX_DEFAULT
++	goto LilycoveCity_MoveDeletersHouse_EventScript_PortPCEnd
++LilycoveCity_MoveDeletersHouse_EventScript_PortPCLastSurf::
++	special BufferMoveDeleterNicknameAndMove
++	msgbox LilycoveCity_MoveDeletersHouse_Text_CantForgetSurf, MSGBOX_DEFAULT
++LilycoveCity_MoveDeletersHouse_EventScript_PortPCEnd::
++	goto EventScript_PCMainMenu
++	end
++
++LilycoveCity_MoveDeletersHouse_Text_PortPCHello:
++	.string "Uh… Hello? I'm the MOVE DELETER.\p"
++	.string "Should a POKéMON forget a move?$"
++

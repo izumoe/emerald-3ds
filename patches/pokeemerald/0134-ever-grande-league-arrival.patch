@@ -1,0 +1,61 @@
+--- a/data/maps/EverGrandeCity/scripts.inc
++++ b/data/maps/EverGrandeCity/scripts.inc
+@@ -1,8 +1,15 @@
+ EverGrandeCity_MapScripts::
+ 	map_script MAP_SCRIPT_ON_TRANSITION, EverGrandeCity_OnTransition
++#ifdef PORT_BRIDGE
++	map_script MAP_SCRIPT_ON_FRAME_TABLE, EverGrandeCity_CameraFrame
++#endif
+ 	.byte 0
+ 
+ EverGrandeCity_OnTransition:
++#ifdef PORT_BRIDGE
++    setvar VAR_TEMP_7, 0
++    call_if_unset FLAG_SYS_GAME_CLEAR, EverGrandeCity_CameraArm
++#endif
+ 	call_if_set FLAG_SYS_WEATHER_CTRL, Common_EventScript_SetAbnormalWeather
+ 	end
+ 
+@@ -35,3 +42,42 @@
+ 	.string "“The paradise of flowers, the sea,\n"
+ 	.string "and POKéMON.”$"
+ 
++
++#ifdef PORT_BRIDGE
++@ Port reservation: FLAG_UNUSED_0x022 records the first League approach.
++EverGrandeCity_CameraArm:
++    goto_if_set FLAG_UNUSED_0x022, EverGrandeCity_CameraArmDone
++    getplayerxy VAR_TEMP_0, VAR_TEMP_1
++    goto_if_lt VAR_TEMP_0, 16, EverGrandeCity_CameraArmDone
++    goto_if_gt VAR_TEMP_0, 20, EverGrandeCity_CameraArmDone
++    goto_if_lt VAR_TEMP_1, 25, EverGrandeCity_CameraArmDone
++    goto_if_gt VAR_TEMP_1, 29, EverGrandeCity_CameraArmDone
++    setvar VAR_TEMP_7, 1
++EverGrandeCity_CameraArmDone:
++    return
++EverGrandeCity_CameraFrame:
++    map_script_2 VAR_TEMP_7, 1, EverGrandeCity_CameraArrival
++    .short 0
++EverGrandeCity_CameraArrival::
++    lockall
++    setvar VAR_TEMP_7, 0
++    setflag FLAG_UNUSED_0x022
++    delay 60
++    camera_scene
++    @ Hold the League entrance, then pull back over the approach gardens.
++    camera_anchor 18, 7
++    camera_height 24
++    camera_view 1, 150, 45, 0
++    waitcamera
++    camera_hold 75
++    camera_anchor 18, 10
++    camera_height 24
++    camera_view 240, 220, 45, 0
++    waitcamera
++    camera_hold 60
++    camera_return 120
++    waitcamera
++    camera_end
++    releaseall
++    end
++#endif

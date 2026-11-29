@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "layout": "LAYOUT_GRANITE_CAVE_B1F",
+  "blockdata_sha256": "b9598bdd24ac4358679e255dc07052b2687c2babef091ff6174115c19409c7c5",
+  "slide": {"x": 9, "y": 9, "length": 2, "block": 12520},
+  "upper_height": 32,
+  "rock_height": 16,
+  "rock_fill": [{"at": [13, 9], "block": 12801}]
+}

@@ -1,0 +1,66 @@
+--- a/data/maps/MauvilleCity/scripts.inc
++++ b/data/maps/MauvilleCity/scripts.inc
+@@ -1,8 +1,15 @@
+ MauvilleCity_MapScripts::
+ 	map_script MAP_SCRIPT_ON_TRANSITION, MauvilleCity_OnTransition
++#ifdef PORT_BRIDGE
++	map_script MAP_SCRIPT_ON_FRAME_TABLE, MauvilleCity_CameraOnFrame
++#endif
+ 	.byte 0
+ 
+ MauvilleCity_OnTransition:
++#ifdef PORT_BRIDGE
++    setvar VAR_TEMP_7, 0
++    call_if_unset FLAG_VISITED_MAUVILLE_CITY, MauvilleCity_CameraArm
++#endif
+ 	setflag FLAG_VISITED_MAUVILLE_CITY
+ 	clearflag FLAG_FORCE_MIRAGE_TOWER_VISIBLE
+ 	clearflag FLAG_HIDE_SLATEPORT_MUSEUM_POPULATION
+@@ -741,3 +748,47 @@
+ 
+ MauvilleCity_Text_BeenCheckingOutTV:
+ 	.string "Hi, have you been checking out TVs?$"
++
++#ifdef PORT_BRIDGE
++@ First natural approach only; existing saves and other arrivals are untouched.
++MauvilleCity_CameraArm:
++    getplayerxy VAR_TEMP_0, VAR_TEMP_1
++    goto_if_lt VAR_TEMP_1, 17, MauvilleCity_CameraArmDone
++    setvar VAR_TEMP_7, 1
++MauvilleCity_CameraArmDone:
++    return
++
++MauvilleCity_CameraOnFrame:
++    map_script_2 VAR_TEMP_7, 1, MauvilleCity_CameraArrival
++    .short 0
++
++MauvilleCity_CameraArrival::
++    lockall
++    setvar VAR_TEMP_7, 0
++    delay 60
++    camera_scene
++    @ Let the two landmarks breathe with gentle moves in opposite directions.
++    camera_anchor 23, 14
++    camera_view 1, 100, 40, 10
++    waitcamera
++    camera_view 120, 100, 40, -10
++    waitcamera
++    camera_anchor 22, 5
++    camera_view 1, 100, 40, 0
++    waitcamera
++    camera_view 120, 105, 42, 15
++    waitcamera
++    camera_anchor 8, 5
++    camera_view 1, 95, 38, 20
++    waitcamera
++    camera_hold 90
++    @ Pull back from the Gym while moving toward the town crossroads.
++    camera_anchor 20, 12
++    camera_view 240, 150, 50, 10
++    waitcamera
++    camera_return 120
++    waitcamera
++    camera_end
++    releaseall
++    end
++#endif

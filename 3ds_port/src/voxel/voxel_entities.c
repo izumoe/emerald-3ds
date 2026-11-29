@@ -191,6 +191,13 @@ static float GetMovementProgress(const struct ObjectEvent *obj, const struct Spr
     return t;
 }
 
+/* Object-event positions name tile origins. Put the visual foot anchor a
+ * quarter tile from the south edge, instead of at the tile center. Keeping
+ * this in the shared interpolated position also moves shadows, reflections,
+ * camera targets and relief/deck lookups together. Game coordinates and
+ * collision remain untouched. */
+#define VOXEL_ENTITY_SOUTH_OFFSET 0.25f
+
 static bool GetObjectWorldPos(const struct ObjectEvent *obj, const struct Sprite *sprite,
                               float *outX, float *outZ)
 {
@@ -201,7 +208,7 @@ static bool GetObjectWorldPos(const struct ObjectEvent *obj, const struct Sprite
     float t = GetMovementProgress(obj, sprite);
 
     *outX = prevX + (curX - prevX) * t;
-    *outZ = prevZ + (curZ - prevZ) * t;
+    *outZ = prevZ + (curZ - prevZ) * t + VOXEL_ENTITY_SOUTH_OFFSET;
     return true;
 }
 
@@ -211,12 +218,15 @@ static bool GetObjectWorldPos(const struct ObjectEvent *obj, const struct Sprite
  * the deck's elevation, and lets the ones on the path or the sea pass under.
  * Tiles; 0 off any deck.
  */
-static float ObjectDeck(const struct ObjectEvent *obj, float worldX, float worldZ)
+static float ObjectDeck(const struct ObjectEvent *obj, float worldX, float worldZ, float *depthShift)
 {
-    float cx = worldX + 0.5f, cz = worldZ + 0.5f, lift;
+    float cx = worldX + 0.5f, cz = worldZ + 0.5f, lift = 0.0f, shift = 0.0f;
     const VoxelMapInstance *inst = VoxelWorld_GetInstanceAt((int)floorf(cx), (int)floorf(cz));
 
-    return VoxelBuildings_DeckAt(inst, cx, cz, obj->currentElevation, &lift) ? lift : 0.0f;
+    VoxelBuildings_DeckTransformAt(inst, cx, cz, obj->currentElevation, &lift, &shift);
+    if (depthShift != NULL)
+        *depthShift = shift;
+    return lift;
 }
 
 float VoxelEntities_PlayerDeck(void)
@@ -232,7 +242,16 @@ float VoxelEntities_PlayerDeck(void)
         x += (float)VoxelWorld_Instance(0)->originX;
         z += (float)VoxelWorld_Instance(0)->originY;
     }
-    return ObjectDeck(obj, x, z);
+    return ObjectDeck(obj, x, z, NULL);
+}
+
+unsigned VoxelEntities_PlayerFacing(void)
+{
+    if (gPlayerAvatar.objectEventId >= OBJECT_EVENTS_COUNT)
+        return 0;
+    const struct ObjectEvent *obj = &gObjectEvents[gPlayerAvatar.objectEventId];
+    unsigned direction = obj->facingDirection;
+    return obj->active && direction >= DIR_SOUTH && direction <= DIR_EAST ? direction : 0;
 }
 
 float VoxelEntities_PlayerGround(void)
@@ -276,9 +295,11 @@ void VoxelEntities_GetPlayerWorldPos(float *worldX, float *worldZ)
         x += (float)inst->originX;
         z += (float)inst->originY;
     }
-    /* The camera follows the player where the relief puts it, and up on
-     * a bridge's deck as far south as it is high (the 45-degree rule). */
-    z += VoxelRelief_ShiftAt(x + 0.5f, z + 0.5f) + ObjectDeck(obj, x, z);
+    /* Follow the same terrain and deck depth offsets as the player card.
+     * Older bridges use the drawn 45-degree offset; physical decks need not. */
+    float deckShift = 0.0f;
+    ObjectDeck(obj, x, z, &deckShift);
+    z += VoxelRelief_ShiftAt(x + 0.5f, z + 0.5f) + deckShift;
     if (worldX != NULL) *worldX = x;
     if (worldZ != NULL) *worldZ = z;
 }
@@ -309,9 +330,10 @@ bool VoxelEntities_GetLocalWorldPos(unsigned localId, float *x, float *z, float 
     GetObjectWorldPos(obj,&gSprites[obj->spriteId],x,z);
     if (VoxelWorld_InstanceCount())
     { *x += VoxelWorld_Instance(0)->originX; *z += VoxelWorld_Instance(0)->originY; }
-    float deck = ObjectDeck(obj,*x,*z);
+    float deckShift = 0.0f;
+    float deck = ObjectDeck(obj,*x,*z,&deckShift);
     *ground = VoxelRelief_LiftAt(*x+0.5f,*z+0.5f) + deck;
-    *z += VoxelRelief_ShiftAt(*x+0.5f,*z+0.5f) + deck;
+    *z += VoxelRelief_ShiftAt(*x+0.5f,*z+0.5f) + deckShift;
     return true;
 }
 
@@ -725,15 +747,26 @@ static float ModelPush(float cx, float cz, float halfW)
     for (int x = x0; x <= x1; ++x)
     {
         const VoxelMapInstance *inst = VoxelWorld_GetInstanceAt(x, y);
-        float front, need = 0.0f;
+        float front, depth, need = 0.0f;
 
         if (inst == NULL)
             continue;
         /* A model's face in the cell, whether or not the cell is the
          * model's: the PC's foot is drawn on the floor the walker uses it
          * from, in a cell that is the counter's. */
-        bool faced = VoxelBuildings_FrontAt(inst, x, y, left, right, VOXEL_MODEL_PUSH_HEIGHT, &front)
+        bool faced = VoxelBuildings_FrontDepthAt(inst, x, y, left, right, VOXEL_MODEL_PUSH_HEIGHT, &front, &depth)
                   && VoxelSlots_ModelFacePush(front, cz, VOXEL_CARD_CLEAR, VOXEL_MODEL_PUSH_MAX, &need);
+
+        if (faced)
+        {
+            /* The placement and the sprite may use different depth lattices.
+             * Compare the actual rendered depths, after the same stretch and
+             * base as the builder, while keeping the original face-distance
+             * gate that prevents distant walls from pushing the character. */
+            float faceZ = VoxelRelief_StretchZ(inst, front + depth) + VoxelRelief_Base(inst);
+            float feetZ = cz + VoxelRelief_ShiftAt(cx, cz);
+            need = fmaxf(0.0f, faceZ - feetZ + VOXEL_CARD_CLEAR);
+        }
 
         if (!faced && VoxelBuildings_CellAt(inst, x, y, NULL, NULL))
             need = VOXEL_CARD_CLEAR;
@@ -745,7 +778,7 @@ static float ModelPush(float cx, float cz, float halfW)
 
 /*
  * A card standing on the ground at (cx, cz), moved (offX, offZ) from there
- * and raised by `rise`: an object stands on the centre of its tile, feet on
+ * and raised by `rise`: an object stands at its visual tile anchor, feet on
  * the ground; a field effect that belongs to an object is drawn in that
  * object's place, moved from it as it is on the GBA screen.
  */
@@ -762,14 +795,14 @@ static float SpriteScale(const struct Sprite *sprite)
     return a > 0 ? 256.0f / a : 1.0f;
 }
 
-static void BillboardBase(float cx,float cz,float rise,float deck,float halfW,float height,
+static void BillboardBase(float cx,float cz,float rise,float deck,float deckShift,float halfW,float height,
                           float offX,float offZ,float rightX,float rightZ,
                           float *outX,float *outY,float *outZ)
 {
     /* On relief the sprite stands where its cell was lifted to, and rides
      * the lattice between cells, so a flight of stairs is climbed. */
     float lift = VoxelRelief_LiftAt(cx, cz) + rise + deck;
-    float shift = VoxelRelief_ShiftAt(cx, cz) + deck;
+    float shift = VoxelRelief_ShiftAt(cx, cz) + deckShift;
     /* Up on a deck nothing of the ground or of a model's front is before
      * it: the deck is under its feet. */
     float push = deck > 0.0f ? 0.0f : CardPush(cx, cz, halfW, height);
@@ -821,12 +854,12 @@ bool VoxelEntities_GetCameraBounds(unsigned localId,const VoxelCamera *camera,
     GetObjectWorldPos(obj,&gSprites[obj->spriteId],&cx,&cz);
     if (VoxelWorld_InstanceCount())
     { cx+=VoxelWorld_Instance(0)->originX;cz+=VoxelWorld_Instance(0)->originY; }
-    float deck=ObjectDeck(obj,cx,cz);
+    float deckShift=0.0f, deck=ObjectDeck(obj,cx,cz,&deckShift);
     float narrow=sqrtf(cosf(camera->pitch*(3.14159265358979323846f/180.0f)));
     float stretch=1.0f/narrow, yaw=camera->yaw*(3.14159265358979323846f/180.0f);
     float hw=slot->width/VOXEL_PIXELS_PER_TILE*0.5f;
     float fullHeight=rows/VOXEL_PIXELS_PER_TILE*stretch;
-    BillboardBase(cx+0.5f,cz+0.5f,0,deck,hw,fullHeight,0,0,
+    BillboardBase(cx+0.5f,cz+0.5f,0,deck,deckShift,hw,fullHeight,0,0,
                   cosf(yaw)*narrow,-sinf(yaw)*narrow,x,y,z);
     *halfWidth=hw*narrow;
     *height=(rows-top)/VOXEL_PIXELS_PER_TILE*stretch;
@@ -837,7 +870,7 @@ bool VoxelEntities_GetCameraBounds(unsigned localId,const VoxelCamera *camera,
 static float sLay;
 
 static void EmitBillboard(VoxelBuilder *builder, const VoxelSpriteSlot *slot, unsigned index,
-                          float cx, float cz, float offX, float offZ, float rise, float deck,
+                          float cx, float cz, float offX, float offZ, float rise, float deck, float deckShift,
                           float rightX, float rightZ, float stretch, float shade, float scale)
 {
     unsigned baseX = (index % VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM;
@@ -851,7 +884,7 @@ static void EmitBillboard(VoxelBuilder *builder, const VoxelSpriteSlot *slot, un
     float halfW = slot->width / VOXEL_PIXELS_PER_TILE * 0.5f * scale;
     float height = rows / VOXEL_PIXELS_PER_TILE * stretch * scale;
     float px,lift,pz;
-    BillboardBase(cx,cz,rise,deck,halfW,height,offX,offZ,rightX,rightZ,&px,&lift,&pz);
+    BillboardBase(cx,cz,rise,deck,deckShift,halfW,height,offX,offZ,rightX,rightZ,&px,&lift,&pz);
     float ax = px - rightX * halfW, az = pz - rightZ * halfW;
     float bx = px + rightX * halfW, bz = pz + rightZ * halfW;
     /* Tilting back (sLay) to face the swoop's end camera, square on: the
@@ -898,6 +931,67 @@ static void EmitDecal(VoxelBuilder *builder, const VoxelSpriteSlot *slot, unsign
         &(VoxelVertex){cx + halfW, y, z + halfH, u1, v1, shade},
         &(VoxelVertex){cx + halfW, y, z - halfH, u1, v0, shade},
         &(VoxelVertex){cx - halfW, y, z - halfH, u0, v0, shade});
+}
+
+/* Divide the original short-grass animation into four small patches. Their
+ * tips lift and sway independently while their feet remain on the tile; the
+ * original field effect still supplies the artwork and its timing. */
+static void EmitShortGrassRustle(VoxelBuilder *builder, const VoxelSpriteSlot *slot, unsigned index,
+                                 float cx, float cz, float shade, const struct Sprite *sprite,
+                                 float rightX, float rightZ, float towardX, float towardZ, float stretch)
+{
+    unsigned baseX = (index % VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM;
+    unsigned baseY = (index / VOXEL_SPRITE_COLUMNS) * VOXEL_SPRITE_SLOT_DIM;
+    float w = slot->width / VOXEL_PIXELS_PER_TILE;
+    float h = slot->height / VOXEL_PIXELS_PER_TILE;
+    float y = VoxelRelief_LiftAt(cx, cz) + VOXEL_DECAL_LIFT;
+    float z = cz + VoxelRelief_ShiftAt(cx, cz);
+    /* Tall grass has five ten-frame animation commands. */
+    float phase = (float)sprite->animCmdIndex + (10.0f - sprite->animDelayCounter) * 0.1f;
+    float strength = sprite->animEnded ? 0.0f : fminf(1.0f, fmaxf(0.0f, 1.0f - phase / 5.0f));
+
+    for (unsigned row = 0; row < 2; ++row)
+        for (unsigned col = 0; col < 2; ++col)
+        {
+            float x0 = cx - w * 0.5f + col * w * 0.5f, x1 = x0 + w * 0.5f;
+            float z0 = z - h * 0.5f + row * h * 0.5f, z1 = z0 + h * 0.5f;
+            float u0 = (baseX + col * slot->atlasWidth * 0.5f) / VOXEL_SPRITE_ATLAS_W;
+            float u1 = (baseX + (col + 1) * slot->atlasWidth * 0.5f) / VOXEL_SPRITE_ATLAS_W;
+            float v0 = 1.0f - (baseY + row * slot->height * 0.5f) / VOXEL_SPRITE_ATLAS_H;
+            float v1 = 1.0f - (baseY + (row + 1) * slot->height * 0.5f) / VOXEL_SPRITE_ATLAS_H;
+            float wave = sinf(phase * 2.2f + (float)(col + 2 * row) * 0.8f) * strength;
+            float sway = wave * 0.07f, rise = fabsf(wave) * 0.08f;
+
+            VoxelBuilder_Quad(builder,
+                &(VoxelVertex){x0,        y,        z1, u0, v1, shade},
+                &(VoxelVertex){x1,        y,        z1, u1, v1, shade},
+                &(VoxelVertex){x1 + sway, y + rise, z0, u1, v0, shade},
+                &(VoxelVertex){x0 + sway, y + rise, z0, u0, v0, shade});
+
+            /* Stand the camera-facing patches nearest the viewer at their
+             * own ground positions, using the same artwork as the rustle.
+             * Their roots stay with the tile while their blades can overlap
+             * a walker's feet. The far patches remain on the ground. */
+            float px = (x0 + x1) * 0.5f, pz = (z0 + z1) * 0.5f;
+            float along = (px - cx) * towardX + (pz - z) * towardZ;
+            if (along > 0.0001f)
+            {
+                float half = w * 0.25f, height = h * 0.46f * stretch;
+                /* Root each tuft in the lower half of its own patch, closer
+                 * to the tile's south edge; keep the small camera-relative
+                 * separation needed to overlap the walker's feet. */
+                pz += h * 0.125f;
+                px += towardX * 0.04f;
+                pz += towardZ * 0.04f;
+                float ax = px - rightX * half, az = pz - rightZ * half;
+                float bx = px + rightX * half, bz = pz + rightZ * half;
+                VoxelBuilder_Quad(builder,
+                    &(VoxelVertex){ax, y,          az, u0, v1, shade},
+                    &(VoxelVertex){bx, y,          bz, u1, v1, shade},
+                    &(VoxelVertex){bx, y + height, bz, u1, v0, shade},
+                    &(VoxelVertex){ax, y + height, az, u0, v0, shade});
+            }
+        }
 }
 
 /*
@@ -1122,7 +1216,7 @@ static void EmitDoor(VoxelBuilder *builder, const VoxelDoor *door)
 
 static void EmitCastShadow(VoxelBuilder *shadows, const VoxelSpriteSlot *slot, unsigned index,
                            float worldX, float worldZ, float rightX, float rightZ, float stretch,
-                           float light, float lift, float deck)
+                           float light, float lift, float deck, float deckShift)
 {
     if (gVoxelSun.strength == 0.0f)
         return;
@@ -1151,9 +1245,9 @@ static void EmitCastShadow(VoxelBuilder *shadows, const VoxelSpriteSlot *slot, u
     float yb = VoxelRelief_LiftAt(bx, bz) + VOXEL_CAST_SHADOW_LIFT + deck;
     float yc = VoxelRelief_LiftAt(bx + sx, bz + sz) + VOXEL_CAST_SHADOW_LIFT + deck;
     float yd = VoxelRelief_LiftAt(ax + sx, az + sz) + VOXEL_CAST_SHADOW_LIFT + deck;
-    float za = VoxelRelief_ShiftAt(ax, az) + deck, zb = VoxelRelief_ShiftAt(bx, bz) + deck;
-    float zc = VoxelRelief_ShiftAt(bx + sx, bz + sz) + deck;
-    float zd = VoxelRelief_ShiftAt(ax + sx, az + sz) + deck;
+    float za = VoxelRelief_ShiftAt(ax, az) + deckShift, zb = VoxelRelief_ShiftAt(bx, bz) + deckShift;
+    float zc = VoxelRelief_ShiftAt(bx + sx, bz + sz) + deckShift;
+    float zd = VoxelRelief_ShiftAt(ax + sx, az + sz) + deckShift;
     float strength = (light - VOXEL_CAST_SHADOW_LIT) / (1.0f - VOXEL_CAST_SHADOW_LIT);
 
     if (strength <= 0.0f)
@@ -1441,6 +1535,7 @@ typedef struct
     const struct Sprite *sprite;
     float rise;              /* onto what it rides */
     float deck;              /* up on a bridge's deck, tiles */
+    float deckShift;         /* deck's independent southward offset */
     float shade;
     bool outdoor;            /* casts a shadow */
 } VoxelObjectCard;
@@ -1684,7 +1779,7 @@ unsigned VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas, const VoxelC
                 sSlots[i].footPadExact = exact;
             }
         }
-        card->deck = ObjectDeck(obj, worldX, worldZ);
+        card->deck = ObjectDeck(obj, worldX, worldZ, &card->deckShift);
 #if CTR_VOXEL_LIGHTING
         {
             const VoxelMapInstance *inst = VoxelWorld_GetInstanceAt((int)floorf(worldX + 0.5f),
@@ -1701,7 +1796,7 @@ unsigned VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas, const VoxelC
                 float cx = worldX + 0.5f, cz = worldZ + 0.5f;
 
                 shade = VoxelLighting_SampleAlone(cx, VoxelRelief_LiftAt(cx, cz) + 0.75f + card->deck,
-                                             cz + VoxelRelief_ShiftAt(cx, cz) + card->deck);
+                                             cz + VoxelRelief_ShiftAt(cx, cz) + card->deckShift);
             }
         }
 #endif
@@ -1890,14 +1985,14 @@ unsigned VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas, const VoxelC
          * the mon's back. */
         if (shadows != NULL && card->outdoor)
             EmitCastShadow(shadows, &sSlots[i], i, card->worldX, card->worldZ, rightX, rightZ,
-                           stretch, card->shade, card->rise > 0.0f ? rise : 0.0f, card->deck);
+                           stretch, card->shade, card->rise > 0.0f ? rise : 0.0f, card->deck, card->deckShift);
 #endif
         if (reflections != NULL && gObjectEvents[i].hasReflection)
             EmitReflection(reflections, &sSlots[i], i, card->worldX, card->worldZ,
                            rightX, rightZ, stretch);
         unsigned first = builder->count;
         EmitBillboard(builder, &sSlots[i], i, card->worldX + 0.5f, card->worldZ + 0.5f,
-                      0.0f, 0.0f, rise, card->deck, rightX, rightZ, stretch, card->shade * dusk, 1.0f);
+                      0.0f, 0.0f, rise, card->deck, card->deckShift, rightX, rightZ, stretch, card->shade * dusk, 1.0f);
         if (i == gPlayerAvatar.objectEventId && builder->count == first + 6)
             sPlayerVertexFirst = (int)first;
     }
@@ -1951,7 +2046,13 @@ unsigned VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas, const VoxelC
             }
             if (fabsf(cx - camera->targetX) > 24.0f || fabsf(cz - camera->targetZ) > 24.0f)
                 continue;
-            EmitDecal(builder, &sSlots[effect->slot], effect->slot, cx, cz, 0.0f, shade);
+            if (sprite->template == gFieldEffectObjectTemplatePointers[FLDEFFOBJ_TALL_GRASS])
+            {
+                EmitShortGrassRustle(builder, &sSlots[effect->slot], effect->slot, cx, cz, shade, sprite,
+                                     rightX, rightZ, towardX, towardZ, stretch);
+            }
+            else
+                EmitDecal(builder, &sSlots[effect->slot], effect->slot, cx, cz, 0.0f, shade);
             continue;
         }
         if (effect->owner >= 0)
@@ -1965,7 +2066,7 @@ unsigned VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas, const VoxelC
             EmitBillboard(builder, &sSlots[effect->slot], effect->slot,
                           object->worldX + 0.5f, object->worldZ + 0.5f,
                           rightX * along + towardX * depth, rightZ * along + towardZ * depth,
-                          rise, object->deck, rightX, rightZ, stretch, object->shade, SpriteScale(sprite));
+                          rise, object->deck, object->deckShift, rightX, rightZ, stretch, object->shade, SpriteScale(sprite));
             continue;
         }
         /* On its own: placed from the player, whose feet are on the centre of
@@ -2015,7 +2116,7 @@ unsigned VoxelEntities_Emit(VoxelBuilder *builder, uint16_t *atlas, const VoxelC
             if (fabsf(cx - camera->targetX) > 24.0f || fabsf(cz - camera->targetZ) > 24.0f)
                 continue;
             EmitBillboard(builder, &sSlots[effect->slot], effect->slot, cx, cz, 0.0f, 0.0f,
-                          -sprite->y2 * pixel, reference->deck, rightX, rightZ, stretch,
+                          -sprite->y2 * pixel, reference->deck, reference->deckShift, rightX, rightZ, stretch,
                           reference->shade, SpriteScale(sprite));
         }
     }

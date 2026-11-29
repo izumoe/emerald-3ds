@@ -11,6 +11,7 @@ import pathlib
 import sys
 import tempfile
 import types
+from collections import defaultdict
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -86,6 +87,33 @@ notes, _ = box(plain(6) + [[FLOOR, FLOOR] for _ in range(2)],
 check("side reading the floor round it", notes, ["foreign"])
 notes, _ = box(plain(6) + [[(0, 0, 0, 0), CASING] for _ in range(2)])
 check("side with empty texels (fins)", notes, ["foreign", "stripes"])
+
+
+def copied_texture_band(foreign_side, missing_side=False):
+    """A copied atlas band keeps ownership checks on the original pixels."""
+    m, rect = box(plain(6) + [[FLOOR, FLOOR] for _ in range(2)], keep=True)
+    if foreign_side:
+        m.lint["side_foreign"] = frozenset((u, v) for v in range(rect[3] - 2, rect[3])
+                                           for u in range(2))
+    band = m.art.height
+    art = Image.new("RGBA", (m.art.width, band * 2))
+    art.paste(m.art, (0, 0))
+    art.paste(m.art, (0, band))
+    if missing_side:
+        for y in range(rect[1], rect[3]):
+            for x in range(rect[0], rect[2]):
+                art.putpixel((x, y + band), (0, 0, 0, 0))
+    mesh = vb.Mesh()
+    for tri, shade, tag in m.mesh.tris:
+        mesh.tri(*[(x, y, z, u, v + band) for x, y, z, u, v in tri], shade=shade, tag=tag)
+    m.art, m.mesh = art, mesh
+    m.lint["texture_bands"] = [(band, band * 2, band)]
+    return vds.scan_piece(m, m.lint, defaultdict(set))
+
+
+check("copied texture band: own side", copied_texture_band(False), [])
+check("copied texture band: foreign side", copied_texture_band(True), ["foreign"])
+check("copied texture band: missing side", copied_texture_band(False, True), ["foreign"])
 
 notes, _ = box(plain(8, OUTLINE))
 check("side all outline: a black slab", notes, ["dark"])

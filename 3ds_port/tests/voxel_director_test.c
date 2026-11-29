@@ -8,6 +8,11 @@ int main(void)
     VoxelDirector d = {0};
     VoxelCamera follow = {.targetX=10, .targetZ=20, .ground=1, .pitch=40, .distance=13, .fov=35};
     VoxelCamera out;
+    /* Lower angles are opt-in and stay bounded even for extreme inputs. */
+    VoxelCameraShot low = {0,0,1,-24,1,0,0};
+    assert(VoxelDirector_Begin(&d,&follow,&low,1,60));
+    VoxelDirector_Hold(&d); VoxelDirector_Step(&d,&follow,&out);
+    Near(out.pitch,18); VoxelDirector_Cancel(&d);
     VoxelCameraShot shots[] = {{100,-100,0.01f,100,60,30,0}, {1,0,1,0,60,0,0}};
     assert(!VoxelDirector_Begin(&d,&follow,shots,0,60));
     assert(!VoxelDirector_Begin(&d,&follow,shots,2,0));

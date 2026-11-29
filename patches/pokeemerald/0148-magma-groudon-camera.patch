@@ -1,0 +1,71 @@
+--- a/data/maps/MagmaHideout_4F/scripts.inc
++++ b/data/maps/MagmaHideout_4F/scripts.inc
+@@ -4,8 +4,26 @@
+ MagmaHideout_4F_EventScript_Maxie::
+ 	lockall
+ 	playbgm MUS_ENCOUNTER_MAGMA, FALSE
++#ifdef PORT_BRIDGE
++    @ Maxie's address begins close; the push continues as dialogue advances.
++    camera_pair LOCALID_PLAYER, LOCALID_MAGMA_HIDEOUT_4F_MAXIE
++    camera_height 8
++    camera_orbit 72, 70, -6, 125
++    waitcamera
++    camera_orbit 1200, 60, -6, 125
++#endif
+ 	msgbox MagmaHideout_4F_Text_MaxieAwakenGroudon, MSGBOX_DEFAULT
+ 	closemessage
++#ifdef PORT_BRIDGE
++    @ A held view of Groudon before the original blue-orb flash.
++    camera_scene
++    camera_anchor 16, 17
++    camera_height 16
++    camera_view 1, 50, 35, 0
++    waitcamera
++    camera_hold 60
++    camera_end
++#endif
+ 	delay 20
+ 	setvar VAR_RESULT, 1
+ 	playse SE_M_DETECT
+@@ -26,6 +44,14 @@
+ 	waitmovement 0
+ 	special FadeOutOrbEffect
+ 	waitstate
++#ifdef PORT_BRIDGE
++    @ Return to Groudon as the orb effect clears and it breaks away.
++    camera_scene
++    camera_anchor 16, 17
++    camera_height 16
++    camera_view 1, 50, 35, 0
++    waitcamera
++#endif
+ 	setvar VAR_0x8004, 1  /* vertical pan*/
+ 	setvar VAR_0x8005, 1  /* horizontal pan*/
+ 	setvar VAR_0x8006, 8  /* num shakes*/
+@@ -34,6 +60,11 @@
+ 	waitstate
+ 	applymovement LOCALID_MAGMA_HIDEOUT_4F_GROUDON, MagmaHideout_4F_Movement_GroudonExit
+ 	waitmovement 0
++#ifdef PORT_BRIDGE
++    camera_return 60
++    waitcamera
++    camera_end
++#endif
+ 	removeobject LOCALID_MAGMA_HIDEOUT_4F_GROUDON
+ 	delay 4
+ 	setvar VAR_0x8004, 2  /* vertical pan*/
+@@ -45,6 +76,14 @@
+ 	delay 30
+ 	applymovement LOCALID_MAGMA_HIDEOUT_4F_MAXIE, MagmaHideout_4F_Movement_MaxieLookAround
+ 	waitmovement 0
++#ifdef PORT_BRIDGE
++    @ Maxie is left searching the chamber after Groudon escapes.
++    camera_pair LOCALID_PLAYER, LOCALID_MAGMA_HIDEOUT_4F_MAXIE
++    camera_height 8
++    camera_orbit 72, 65, -6, 115
++    waitcamera
++    camera_orbit 720, 58, -6, 115
++#endif
+ 	msgbox MagmaHideout_4F_Text_MaxieGroudonWhatsWrong, MSGBOX_DEFAULT
+ 	closemessage
+ 	applymovement LOCALID_PLAYER, Common_Movement_WalkInPlaceFasterRight

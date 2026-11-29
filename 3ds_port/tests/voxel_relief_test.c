@@ -107,7 +107,10 @@ static void CheckCuts(void)
                 assert(foot == (int16_t)Le16(c + 6) / 16.0f);
                 assert(ground == (Le16(c + 8) == 0xFFFFu ? -1 : (int)Le16(c + 8)));
                 assert(wall == (Le16(c + 10) == 0xFFFFu ? -1 : (int)Le16(c + 10)));
-                assert(sides == ((unsigned)c[12] | ((unsigned)c[13] << 8)));
+                assert(sides == ((unsigned)c[12] | (c[13] == 255 ? VOXEL_RELIEF_SHELF_MATERIAL
+                                                 : c[13] == 254 ? VOXEL_RELIEF_DOOR_CARD
+                                                 : c[13] == 253 ? VOXEL_RELIEF_STEPS
+                                                                : ((unsigned)c[13] << 8))));
                 c = cells + 14u * k;
                 ++checked;
             }
@@ -128,7 +131,7 @@ int main(int argc, char **argv)
     VoxelMapInstance inst = {0};
     const int16_t *g;
 
-    assert(argc == 8);
+    assert(argc == 9);
     inst.layoutId = atoi(argv[1]);
     assert(VoxelRelief_Init());
     g = VoxelRelief_Cell(&inst, 3, 7);
@@ -209,6 +212,34 @@ int main(int argc, char **argv)
         base = VoxelRelief_Base(&r124);
         r124.lift = VoxelRelief_SeamStep(&lilycove, &r124);
         assert(VoxelRelief_Base(&r124) == base + 6.0f);
+    }
+    /* Steven's room keeps the back walls upright and blends the southward
+     * depth back in before the front ledges. Check the actual loaded binary,
+     * including both doorway records and a nonzero map origin. */
+    {
+        VoxelMapInstance room = {0};
+        const int16_t *height, *depth;
+        float foot;
+        int ground, wall;
+        unsigned sides;
+
+        room.layoutId = atoi(argv[8]);
+        room.originX = 5; room.originY = -3; room.width = 15; room.height = 14;
+        assert(VoxelRelief_DepthFactor(&room, room.originY + 9.0f) == 0.0f);
+        assert(VoxelRelief_DepthFactor(&room, room.originY + 10.5f) == 0.5f);
+        assert(VoxelRelief_DepthFactor(&room, room.originY + 11.0f) == 1.0f);
+        height = VoxelRelief_Cell(&room, room.originX, room.originY + 4);
+        depth = VoxelRelief_Depth(&room, room.originX, room.originY + 4);
+        assert(height && depth && height[0] > 0 && depth[0] == 0);
+        height = VoxelRelief_Cell(&room, room.originX + 7, room.originY + 12);
+        depth = VoxelRelief_Depth(&room, room.originX + 7, room.originY + 12);
+        assert(height && depth && height[0] == 16 && depth[0] == 16);
+        assert(VoxelRelief_Cut(&room, room.originX + 7, room.originY + 2,
+                               &foot, &ground, &wall, &sides) == VOXEL_RELIEF_NO_VARIANT);
+        assert(ground == 0x201 && wall == 0x20C && sides == VOXEL_RELIEF_DOOR_CARD);
+        assert(VoxelRelief_Cut(&room, room.originX + 7, room.originY + 3,
+                               &foot, &ground, &wall, &sides) == VOXEL_RELIEF_NO_VARIANT);
+        assert(ground == 0x201 && wall == 0x214 && sides == (VOXEL_RELIEF_DOOR_CARD | 1u));
     }
     CheckCuts();
     VoxelRelief_Shutdown();

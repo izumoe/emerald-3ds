@@ -129,6 +129,14 @@ are modelled on the host from each map's own art (`3ds_port/scripts/gen_voxel_*.
 and read at runtime from `voxel/*.bin`. How to work on them:
 [VOXEL_GUIDE.md](VOXEL_GUIDE.md).
 
+Object-event sprites use an experimental visual foot anchor three-quarters of
+a tile south from its north edge. The quarter-tile south shift is applied to
+their interpolated positions, keeping cameras, shadows, reflections and
+relief/deck queries aligned; game movement and collision coordinates do not
+change. Short encounter-grass rustle stands the camera-facing artwork patches
+at their matching ground patches. Other camera angles, cutscenes, bridges and
+sloped terrain still need visual review with this anchor.
+
 With the 3D slider up the world is drawn once per eye, each from a camera
 moved half an interocular distance sideways with the asymmetric frustum of a
 stereo pair (`Mtx_PerspStereo`); the chunk cache, atlases and billboards are
@@ -146,20 +154,130 @@ extras on the SETTINGS tab's second screen (`3ds_extras.c`).
 The optional 3D blur is depth of field. After each voxel eye is drawn, a
 second colour surface borrows that eye's depth buffer. Depth-tested blur
 passes soften scenery in front of or behind the camera's aim, leaving a
-sharp focus range; UI and weather are composed afterwards. The extra surface
-is allocated only when needed and released when VRAM is needed for the world;
-if allocation fails, the frame stays sharp and allocation is retried later.
+sharp focus range. Three bands on each side build the blur gradually. The
+nearest band uses the full-size picture; the two farther bands sample a
+quarter-size image prepared once per eye, reusing the bloom surface before
+bloom is drawn. If that surface is unavailable, all bands use the full-size
+picture. Sampling avoids padding at the screen edges, and UI and weather are
+composed afterwards. The depth-of-field surface is allocated only when needed
+and released when VRAM is needed for the world. On an overworld allocation
+failure, the renderer can release idle menu and layer surfaces and retry once;
+it leaves active world and stereo resources alone. If that still fails, the
+frame stays sharp and allocation is retried later. When a visible voxel atlas
+cannot fit, the flat field temporarily draws its ordinary backgrounds tile by
+tile rather than keeping their optional layer textures; the layer cache resumes
+when the voxel field returns or the player leaves it. This prevents the 2D
+fallback from holding the memory that its own recovery needs. The downsample
+and additional target switch need performance checks on hardware.
 
-Authored sunlight shafts in Steven's room, Rusturf Tunnel and Petalburg Woods
-use small map-local profiles (`voxel_shaft_profiles.h`). Feathered ribbons are
+Authored sunlight shafts in Steven's room, Rusturf Tunnel, Petalburg Woods,
+and selected tree-lined clearings on Routes 104 and 119 use small map-local
+profiles (`voxel_shaft_profiles.h`). Feathered ribbons are
 anchored in the world, prepared once for both eyes and depth-tested against
 opaque scenery. Their brightness follows daylight; the woods' shafts are also
 suppressed in unsuitable weather. Cave dust uses the existing world-space mote
 renderer. These are art-directed approximations, not shadow-traced volumes:
 their apparent source and occlusion need review from the supported camera
 angles. Small glints drift within the beams, and an area grade slightly
-darkens the surroundings; neither effect is a physically simulated light.
-`voxel_shafts=0` in settings disables these authored effects and the grade.
+darkens the woods and underground maps; neither effect is a physically
+simulated light. In suitable clear or shaded forest weather, the shafts sway
+and pulse gently. Outdoor shafts lean with the same eased sun direction as the
+dapples and smoothly fade with weather; cave shafts retain their authored
+direction. Their sway and glints wrap smoothly after one hour. The added route
+profiles reuse the existing 14-shaft buffer and do not apply the woods grade
+or canopy texture to an entire route. A nearby world-space origin keeps their
+packed vertex coordinates in range even on long or connected maps. Sun dapples
+use a broad open-area texture, with a finer
+canopy pattern in Petalburg Woods and a smoothly varying, shared-frame breeze.
+The day/night grade adds a little warmth to lit surfaces and a cooler contrast
+to shade at golden hour, with a daylight-scaled increase to the existing bloom;
+rain, fog, ash, sand and crisis drought fade out that extra accent. Clear
+outdoor sunsets use a slightly less orange version of the clock's grade;
+morning, night, interiors and the game's actual clock are unchanged. Projected
+sunlight eases between the clock's 15-minute sun-direction steps around a fixed
+world anchor. Geometry shadows still update at those steps to bound rebuilds.
+The optional 16 KiB forest texture is allocated after other weather and building
+animation resources and falls back to the open pattern on low memory. Only one
+pattern is sampled per draw; underwater keeps its separate caustics. Sunny
+weather also gets a little more contrast and motion. `voxel_shafts=0` in
+settings disables the authored effects and the woods grade; the underground
+grade remains active.
+
+In voxel caves, the game's Flash radius drives a feathered darkness mask.
+Without Flash, a narrow light points ahead of the player, with a small soft
+glow around them. Its edges and rounded far end fade gradually. The flashlight
+mask is 1.5 times the previous size; using Flash steadily expands it into a
+wider, warmer lantern around the player as the game's radius opens. The facing
+eases once per frame and is shared by both stereo eyes. The mask is updated
+only when its quantized direction or Flash state changes, reusing two small
+textures and the existing overlay; there is no additional full-screen pass.
+When this cave light is active, a few slow, depth-tested dust motes drift in
+world space and are dimmed by the same mask. Their geometry is built once per
+frame and shared by both eyes. The light is a screen-space approximation
+rather than a light that casts physical shadows. Game flags,
+Flash mechanics and the original 2D cave effect remain unchanged.
+
+The game's weather still chooses the effect and controls its fade. The voxel
+renderer interprets that state as world-space rain, ash and sand particles or
+depth-tested fog banks, with the original sprites as a fallback when the 3D
+effects are unavailable. `voxel_weather_profiles.h` supplies local visual
+profiles without changing map scripts. Rusturf's profile softens the distance
+haze and vignette and uses low, separately drifting mist at three heights.
+Mt. Pyre's fog uses a cool outdoor palette and Cave of Origin uses darker,
+low-lying cave mist, only while the game's fog weather is active. The two
+lowest slices share one draw, and both eyes use the same animation time.
+Rain, sand and ash add a small continuous wind drift to their
+existing particle groups. Rain also fades towards a darker neutral overcast
+grade and adds short falling drops and expanding ground impacts. These are
+generated once per frame into a small, bounded shared buffer, then depth-tested
+in each eye. Placement uses known flat terrain and visible water, skipping
+slopes and modelled structures; it is a visual approximation rather than
+collision with every falling streak. This is layered geometry, not simulated
+volumetric fog. The effects' combined cost with stereo and depth of field
+still needs physical 3DS performance and visual testing.
+
+The Sootopolis crisis still uses the game's own alternating downpour and
+drought. Its downpour now drives the same world-lightning response as a
+thunderstorm. Drought supplies a separate warm, hazy grade; its initial
+strength follows the game's drought setup and the renderer eases it once per
+frame, including as the next weather arrives. Both eyes share that state.
+A slow amber film-like light leak reuses the cave vignette's texture and adds
+one blended quad per eye after bloom, below the UI. It fades with the screen
+and the camera's neutral transition. Downpour can draw twice the previous
+rain streak count; normal rain and sand keep their previous counts. If the
+larger linear buffer does not fit, weather falls back to its former capacity.
+Volcanic ash uses the existing three 3D particle groups with a muted distance
+grade. Smaller flakes fade in further from the camera. A bounded sample of
+the same GPU flakes leaves short-lived flecks at the terrain where they land;
+the renderer skips uncertain, sloped, occupied and water cells. Rain and ash
+share the existing ground-effect buffer, and both eyes use the same positions
+and animation time. This does not simulate collision for every flake or leave
+permanent deposits. No additional render target is needed, and the game's
+weather, ash tiles and Soot Sack logic are unchanged.
+
+Route 111's sandstorm uses the same depth-tested weather and drifting banks:
+denser streaks when the larger weather buffer fits, a pair of low sand slices,
+and an amber distance grade that follows the game's blend. If only the former
+buffer fits, sand keeps its original density. Underwater is distinguished
+from ordinary fog and uses the game's weaker fog blend for its own blue depth
+grade, slowly moving filtered light and sparse banks of sediment. The bubble
+weather also draws rising, hollow 3D bubbles and finer drifting particles in
+three shared-time layers. Their optional static buffer costs about 46 KiB;
+if it cannot be allocated, the original screen-space bubbles remain. The
+unused underwater weather variant without bubbles stays bubble-free. Weather
+state, fade timing, map scripts and diving gameplay remain game-controlled.
+
+The underwater light can use an optional 16 KiB tileable caustic texture in
+the existing dapple pass. Its pattern is blurred at generation time using a
+temporary CPU workspace, so the softer light adds no per-frame blur passes;
+if either allocation fails, the land dapple texture remains. Open dive routes
+also reuse the authored shaft buffer for a few
+world-anchored, depth-tested ribbons and glints, shared between eyes and
+faded with the game's weather and daylight. Enclosed submerged rooms receive
+no procedural shafts. A separate optional 16 KiB grain texture adds one
+low-opacity screen quad per eye under the interface; its animation is shared
+between eyes and fades with the scene. This is atmospheric texture, not a
+refraction simulation, and requires no new render target.
 
 ## The camera at a map's edge
 

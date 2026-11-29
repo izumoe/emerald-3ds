@@ -1,0 +1,41 @@
+{
+  "name": "Victory Road cave tiles",
+  "tileset": "gTileset_Cave",
+  "layouts": [
+    "LAYOUT_VICTORY_ROAD_1F",
+    "LAYOUT_VICTORY_ROAD_B1F",
+    "LAYOUT_VICTORY_ROAD_B2F"
+  ],
+  "stairs": [
+    "0x204"
+  ],
+  "bridge": [
+    "0x2bb",
+    "0x2bc",
+    "0x2bd",
+    "0x2c3",
+    "0x2c4",
+    "0x2c5"
+  ],
+  "south_cliff": [
+    "0x218",
+    "0x219",
+    "0x21a"
+  ],
+  "ground": "0x201",
+  "wall": "0x219",
+  "level_heights": {
+    "3": 0,
+    "4": 16
+  },
+  "curved_rim": [
+    "0x208",
+    "0x209",
+    "0x20a",
+    "0x210",
+    "0x212",
+    "0x220",
+    "0x222",
+    "0x223"
+  ]
+}

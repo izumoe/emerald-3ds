@@ -62,9 +62,11 @@
 #include "battle_interface.h"
 #include "battle_main.h"
 #include "battle_message.h"
+#include "berry.h"
 #include "contest_util.h"
 #include "contest_effect.h"
 #include "data.h"
+#include "daycare.h"
 #include "event_data.h"
 #include "field_player_avatar.h"
 #include "fieldmap.h"
@@ -74,13 +76,16 @@
 #include "item_icon.h"
 #include "item_menu.h"
 #include "landmark.h"
+#include "link.h"
 #include "menu.h"
+#include "menu_helpers.h"
 #include "new_game.h"
 #include "overworld.h"
 #include "palette.h"
 #include "party_menu.h"
 #include "pokedex.h"
 #include "pokemon.h"
+#include "pokemon_storage_system.h"
 #include "pokemon_icon.h"
 #include "pokemon_summary_screen.h"
 #include "pokenav.h"
@@ -98,6 +103,8 @@
 #include "util.h"
 #include "wild_encounter.h"
 #include "constants/items.h"
+#include "constants/berry.h"
+#include "constants/daycare.h"
 #include "constants/maps.h"
 #include "constants/moves.h"
 #include "constants/vars.h"
@@ -168,6 +175,7 @@ bool8 CtrShop_IsOpen(void);
 void CtrShop_Touch(u8 phase, s16 x, s16 y);
 void SetPokemonCryStereo(u32 val);
 extern const struct PokedexEntry gPokedexEntries[];
+extern const struct Evolution gEvolutionTable[NUM_SPECIES][EVOS_PER_MON];
 
 /* start_menu.c's MENU_ACTION_* (the enum is private to that file). */
 enum { START_POKEDEX, START_POKEMON, START_BAG, START_POKENAV, START_PLAYER, START_NONE = 0xFF };
@@ -2249,14 +2257,20 @@ typedef struct
 
 enum { HELD_NONE, HELD_ITEM, HELD_MAIL };
 
+/* These describe the type chart only, never an opponent's hidden ability. */
+enum { TYPE_HINT_NONE, TYPE_HINT_EVEN, TYPE_HINT_STRONG, TYPE_HINT_WEAK, TYPE_HINT_IMMUNE };
+
 /* A row of the map's wild Pokemon list (map extras): a species of one
  * method's table, its slots' levels and chances added up. */
 #define ENC_ROWS 12   /* a method's rows, at most */
 typedef struct
 {
     u16 species;
-    u8 minLevel, maxLevel, percent, seen;
+    u8 minLevel, maxLevel, percent, seen, caught;
 } EncRow;
+
+typedef struct { u8 mapsec, berry, ready, count; } BerryNote;
+#define BERRY_NOTES_SHOWN 5
 
 /* The wild list's rows a page. */
 #define ENC_SHOWN 6
@@ -2285,7 +2299,7 @@ typedef struct
     u8 mapsec, cursorX, cursorY, pickMapsec, pickX, pickY;
     u8 mapZoom, pickType, pickPos, landmarks;
     s16 mapViewX, mapViewY;
-    u8 mapFly, flyFrontier, flyCanFly;
+    u8 mapFly, flyFrontier, flyCanFly, flyConfirm, flyDirect;
     u16 flyVisited;
     u8 clockShown, clockValid, clockRate, clockPhase;
     u16 clockMinute;
@@ -2298,6 +2312,8 @@ typedef struct
     u8 repelShown, clockNotice;
     u16 repelSteps;
     EncRow enc[ENC_SHOWN];
+    u8 berryAvailable, berryView, berryPage, berryPages, berryCount, daycare, eggStage, mapTools;
+    BerryNote berries[BERRY_NOTES_SHOWN];
     /* Bag: which of the game's is on show, BAG_VIEW_*. */
     u8 bagView;
     /* Trainer card, its back with cardBack. */
@@ -2330,6 +2346,7 @@ typedef struct
     u8 safariBalls;
     u8 partyBalls[PARTY_SIZE];        /* PARTY_BALL_*, as the game's party indicator */
     struct ChooseMoveStruct moves4;
+    u8 typeHints[MAX_MON_MOVES];
     TargetView targets[MAX_BATTLERS_COUNT];   /* by target plate */
     u8 text[256];
     /* The game's screen drawn here from its state (3ds_bottom_game.inc),
@@ -2339,6 +2356,7 @@ typedef struct
     struct CtrSummaryView sv;
     struct CtrBagView bv;
     struct CtrDexView dx;
+    u8 dexNotes, dexNotesPage;
 } ViewState;
 
 /* NATIVE_BLANK: one of those whose view is not there yet: the section's
@@ -2436,13 +2454,22 @@ static u8 sPickMapsec = MAPSEC_NONE, sPickX, sPickY, sPickPos;
 /* MAP zoomed in (twice the size, the view's top left in map pixels); the Fly
  * map: who flies, and the screen it came from (POKéMON or BAG), back there
  * if cancelled. While it is up the game sees no buttons. */
-static bool8 sMapZoom, sMapFly;
+static bool8 sMapZoom, sMapFly, sFlyConfirm;
 static u8 sFlySlot, sFlyFrom;
 static s16 sMapViewX, sMapViewY;
 /* Map extras: the wild list instead of the map, its page; the load
  * (CtrClockStore_LoadSerial) whose clock banner was dismissed. */
 static bool8 sEncView;
 static u8 sEncPage;
+static bool8 sBerryView;
+static u8 sBerryPage;
+static bool8 sMapTools;
+static bool8 sBoxSearch;
+static bool8 sFavoritesOpen;
+static u8 sFavoriteCursor;
+static bool8 sDexNotes;
+static u8 sDexNotesPage;
+static u16 sDexNotesSpecies;
 static unsigned sClockNoticeSerial;
 static u8 sSaveStep;
 /* Room for the longest, gText_DifferentSaveFile (some 230 bytes). */
@@ -2480,6 +2507,13 @@ enum
     HIT_MAP_PANEL,         /* the place's panel: nothing under it */
     HIT_MAP_FLY,           /* the Fly map's FLY */
     HIT_MAP_FLY_CANCEL,    /* the Fly map's CANCEL */
+    HIT_MAP_FLY_OPEN,      /* start Fly directly from the field map */
+    HIT_MAP_FLY_YES,
+    HIT_MAP_FLY_NO,
+    HIT_MAP_BERRY_OPEN,
+    HIT_MAP_BERRY_CLOSE,
+    HIT_MAP_BERRY_NEXT,
+    HIT_MAP_TOOLS,
     HIT_OPTION = 0xC0,     /* + option row; +HIT_OPTION_BACK for its back half */
     HIT_PAGE = 0xE0,       /* + OPTIONS category tab; + 8 + group tab */
 };
@@ -2514,6 +2548,31 @@ static bool8 FieldIdle(void)
 {
     return gMain.callback2 == CB2_Overworld && !ArePlayerFieldControlsLocked() && !ScriptContext_IsEnabled()
         && gPlayerAvatar.tileTransitionState == T_NOT_MOVING && !gPaletteFade.active && !CtrStartMenu_Busy();
+}
+
+/* Match the party menu's badge/move rules, or the optional HM-from-bag rule.
+ * A fainted Pokemon can use a field move in the original game. */
+static u8 DirectFlyUser(void)
+{
+    if (!FlagGet(FLAG_BADGE06_GET))
+        return PARTY_SIZE;
+    for (u8 i = 0; i < PARTY_SIZE; ++i)
+    {
+        struct Pokemon *mon = &gPlayerParty[i];
+        if (GetMonData(mon, MON_DATA_SPECIES) == SPECIES_NONE)
+            break;
+        if (!GetMonData(mon, MON_DATA_IS_EGG) && MonKnowsMove(mon, MOVE_FLY))
+            return i;
+    }
+    if (CtrExtras_Get("field_hms") && CheckBagHasItem(ITEM_HM02, 1))
+        return FieldHmUser(MOVE_FLY);
+    return PARTY_SIZE;
+}
+
+static bool8 DirectFlyAllowed(void)
+{
+    return FieldIdle() && !MenuHelpers_IsLinkActive() && !InUnionRoom()
+        && Overworld_MapTypeAllowsTeleportAndFly(gMapHeader.mapType);
 }
 
 static u16 EnabledScreens(void)
@@ -3239,6 +3298,12 @@ static void SnapshotNative(ViewState *s)
     }
     if (s->native == NATIVE_PARTY)
         SnapshotPartyFull(s);
+    if (s->native == NATIVE_DEX && s->dx.state == CTR_DEX_VIEW_INFO && s->dx.owned
+     && sDexNotes && s->dx.species == sDexNotesSpecies)
+    {
+        s->dexNotes = TRUE;
+        s->dexNotesPage = sDexNotesPage;
+    }
 }
 
 /* The save view's file: the card's figures, where the player is, the party. */
@@ -3286,6 +3351,39 @@ static void SnapshotBattle(ViewState *s)
     if (s->mode == MODE_BATTLE_INFO)
         return;
     s->blink = BlinkPhase();
+}
+
+/* TypeCalc mutates battle damage and consults hidden abilities. This read-only
+ * lookup uses the very same Gen III chart, with Foresight's exception. */
+static u8 BattleTypeHint(u16 move, u8 defender)
+{
+    u8 type, type1, type2;
+    int multiplier = 100;
+
+    if (move == MOVE_NONE || move >= MOVES_COUNT || gBattleMoves[move].power <= 1
+     || move == MOVE_STRUGGLE || move == MOVE_HIDDEN_POWER || move == MOVE_WEATHER_BALL
+     || move == MOVE_FUTURE_SIGHT || move == MOVE_DOOM_DESIRE)
+        return TYPE_HINT_NONE;
+    type = gBattleMoves[move].type;
+    type1 = gBattleMons[defender].types[0];
+    type2 = gBattleMons[defender].types[1];
+    for (int i = 0; TYPE_EFFECT_ATK_TYPE(i) != TYPE_ENDTABLE; i += 3)
+    {
+        if (TYPE_EFFECT_ATK_TYPE(i) == TYPE_FORESIGHT)
+        {
+            if (gBattleMons[defender].status2 & STATUS2_FORESIGHT)
+                break;
+            continue;
+        }
+        if (TYPE_EFFECT_ATK_TYPE(i) != type)
+            continue;
+        if (TYPE_EFFECT_DEF_TYPE(i) == type1 || (type2 != type1 && TYPE_EFFECT_DEF_TYPE(i) == type2))
+            multiplier = multiplier * TYPE_EFFECT_MULTIPLIER(i) / TYPE_MUL_NORMAL;
+    }
+    if (!multiplier) return TYPE_HINT_IMMUNE;
+    if (multiplier > 100) return TYPE_HINT_STRONG;
+    if (multiplier < 100) return TYPE_HINT_WEAK;
+    return TYPE_HINT_EVEN;
 }
 
 /* The six party balls: the mons in party order, then the empty places (an
@@ -3408,6 +3506,7 @@ static u8 EncCollect(EncRow *rows, const struct WildPokemon *mons, u8 first, u8 
             rows[n].maxLevel = mon->maxLevel;
             rows[n].percent = 0;
             rows[n].seen = 0;
+            rows[n].caught = 0;
             ++n;
         }
         if (mon->minLevel < rows[k].minLevel)
@@ -3491,7 +3590,11 @@ static void SnapshotEncounters(ViewState *s)
     }
     /* Only what the Pokedex has seen is named. */
     for (u8 i = 0; i < s->encCount; ++i)
-        s->enc[i].seen = GetSetPokedexFlag(SpeciesToNationalPokedexNum(s->enc[i].species), FLAG_GET_SEEN) != 0;
+    {
+        u16 national = SpeciesToNationalPokedexNum(s->enc[i].species);
+        s->enc[i].seen = GetSetPokedexFlag(national, FLAG_GET_SEEN) != 0;
+        s->enc[i].caught = s->enc[i].seen && GetSetPokedexFlag(national, FLAG_GET_CAUGHT) != 0;
+    }
 }
 
 static void SnapshotMapExtras(ViewState *s)
@@ -3508,6 +3611,56 @@ static void SnapshotMapExtras(ViewState *s)
     }
     s->clockNotice = CtrExtras_Get("clock_notice") == 1 && CtrClockStore_NeedsNotice(CtrClockStore_Status())
                   && CtrClockStore_LoadSerial() != sClockNoticeSerial;
+}
+
+#include "3ds_berry_locations.inc"
+
+/* In the original save a pre-existing tree is frozen until it is on screen;
+ * planted trees start growing immediately. Do not disclose frozen trees. */
+static void SnapshotBerryNotes(ViewState *s)
+{
+    BerryNote all[BERRY_TREES_COUNT];
+    unsigned count = 0, first;
+
+    s->berryAvailable = FlagGet(FLAG_SYS_POKENAV_GET) != 0;
+    s->mapTools = s->berryAvailable && sMapTools;
+    s->berryView = s->berryAvailable && sBerryView;
+    if (!s->berryView)
+        return;
+    for (unsigned id = 0; id < BERRY_TREES_COUNT; ++id)
+    {
+        const struct BerryTree *tree = &gSaveBlock1Ptr->berryTrees[id];
+        unsigned i;
+        u8 mapsec, ready;
+        if (!sBerryLocation[id] || !tree->berry || tree->berry > ITEM_TO_BERRY(LAST_BERRY_INDEX)
+         || !tree->stage || tree->stopGrowth)
+            continue;
+        mapsec = sBerryLocation[id] - 1;
+        ready = tree->stage == BERRY_STAGE_BERRIES;
+        for (i = 0; i < count; ++i)
+            if (all[i].mapsec == mapsec && all[i].berry == tree->berry && all[i].ready == ready)
+                break;
+        if (i == count)
+            all[count++] = (BerryNote){mapsec, tree->berry, ready, 0};
+        ++all[i].count;
+    }
+    s->berryPages = count ? (count + BERRY_NOTES_SHOWN - 1) / BERRY_NOTES_SHOWN : 1;
+    s->berryPage = sBerryPage % s->berryPages;
+    first = s->berryPage * BERRY_NOTES_SHOWN;
+    s->berryCount = count - first > BERRY_NOTES_SHOWN ? BERRY_NOTES_SHOWN : count - first;
+    memcpy(s->berries, all + first, s->berryCount * sizeof(BerryNote));
+    s->daycare = GetDaycareState();
+    for (unsigned i = 0; i < gPlayerPartyCount && i < PARTY_SIZE; ++i)
+    {
+        struct Pokemon *mon = &gPlayerParty[i];
+        unsigned cycles, stage;
+        if (!GetMonData(mon, MON_DATA_IS_EGG))
+            continue;
+        cycles = GetMonData(mon, MON_DATA_FRIENDSHIP);
+        stage = cycles <= 5 ? 1 : cycles <= 10 ? 2 : cycles <= 40 ? 3 : 4;
+        if (!s->eggStage || stage < s->eggStage)
+            s->eggStage = stage;
+    }
 }
 
 /* The header's clock: the hour always; the part of the day and the clock's
@@ -3619,6 +3772,7 @@ static void Snapshot(ViewState *s, u8 mode, u8 pressed)
             }
             if (s->mapFly)
             {
+                s->flyConfirm = sFlyConfirm;
                 for (int i = 0; i <= MAPSEC_EVER_GRANDE_CITY - MAPSEC_LITTLEROOT_TOWN; ++i)
                     if (FlagGet(FLAG_VISITED_LITTLEROOT_TOWN + i))
                         s->flyVisited |= 1 << i;
@@ -3626,7 +3780,11 @@ static void Snapshot(ViewState *s, u8 mode, u8 pressed)
                 s->flyCanFly = s->pickType == MAPSECTYPE_CITY_CANFLY || s->pickType == MAPSECTYPE_BATTLE_FRONTIER;
             }
             else
+            {
                 SnapshotMapExtras(s);
+                SnapshotBerryNotes(s);
+                s->flyDirect = DirectFlyUser() < PARTY_SIZE && DirectFlyAllowed();
+            }
         }
         else
             s->cursorX = s->cursorY = 0;
@@ -3691,6 +3849,14 @@ static void Snapshot(ViewState *s, u8 mode, u8 pressed)
         s->battler = b;
         s->cursor = sMoveCancel ? MAX_MON_MOVES : gMoveSelectionCursor[b];
         memcpy(&s->moves4, &gBattleBufferA[b][4], sizeof(s->moves4));
+        if (!s->isDouble && CtrExtras_Get("type_hints"))
+        {
+            u8 target = GetBattlerAtPosition(B_POSITION_OPPONENT_LEFT);
+            if (target < gBattlersCount && !(gAbsentBattlerFlags & (1u << target))
+             && gBattleMons[target].species != SPECIES_NONE)
+                for (int i = 0; i < MAX_MON_MOVES; ++i)
+                    s->typeHints[i] = BattleTypeHint(s->moves4.moves[i], target);
+        }
         break;
     }
     case MODE_BATTLE_TARGET:
@@ -3777,10 +3943,15 @@ static bool8 Prefetch(const ViewState *s)
     return TRUE;
 }
 
+static const u16 *CaughtBallPal(void);
+static u8 FavoriteItems(u16 *out);
+
 #include "3ds_bottom_shell.inc"
 #include "3ds_bottom_field.inc"
 #include "3ds_bottom_options.inc"
 #include "3ds_bottom_game.inc"
+#include "3ds_bottom_box_search.inc"
+#include "3ds_bottom_favorites.inc"
 
 /* ------------------------------------------------------------------------ */
 /* Drawing: battle                                                          */
@@ -4449,6 +4620,17 @@ static void MoveBody(const ViewState *s, int i)
     if (PlateOutsideClip(x, y, MOVE_W, MOVE_H))
         return;
     DrawSmoothStr(&sNormal, gMoveNames[move], x + 10, oy + 5, 4, sWhite, dark, &shadow);
+    if (s->typeHints[i])
+    {
+        static const char *const hints[] = {
+            "", CTR_TEXT("TYPE: EVEN", "TIPO: NORMAL", "TYPE: NORMAL", "TIPO: NORMALE", "TIPO: NORMAL", "TYP: NORMAL", "タイプ: ふつう"),
+            CTR_TEXT("TYPE: STRONG", "TIPO: FUERTE", "TYPE: FORT", "TIPO: FORTE", "TIPO: FORTE", "TYP: STARK", "タイプ: ばつぐん"),
+            CTR_TEXT("TYPE: WEAK", "TIPO: DÉBIL", "TYPE: FAIBLE", "TIPO: DEBOLE", "TIPO: FRACO", "TYP: SCHWACH", "タイプ: いまひとつ"),
+            CTR_TEXT("TYPE: IMMUNE", "TIPO: INMUNE", "TYPE: IMMUN", "TIPO: IMMUNE", "TIPO: IMUNE", "TYP: IMMUN", "タイプ: こうかなし"),
+        };
+        StyledStr(FitFont(&sSmall, Ascii(hints[s->typeHints[i]]), MOVE_W - 20), Ascii(hints[s->typeHints[i]]),
+                  x + 10, oy + 21, STYLE_INK);
+    }
     DrawTypeIcon(data->type, x + 11, oy + 33);
     DrawCategoryIcon(move, x + 46, oy + 33);
     StringCopy(text, gText_MoveInterfacePP);
@@ -4474,7 +4656,8 @@ static void DrawMovePlate(const ViewState *s, int i)
     int pid = (s->isDouble && GetBattlerPosition(s->battler) == B_POSITION_PLAYER_RIGHT ? CP_MOVE_RIGHT0 : CP_MOVE0) + i;
     u16 move = s->moves4.moves[i];
     /* The category icon follows ENHANCEMENTS' PHYS/SPEC SPLIT. */
-    u32 stamp = Mix(Mix(Mix(Mix(Mix(4, move), s->moves4.currentPp[i]), s->moves4.maxPp[i]), i), MoveSplitEnabled());
+    u32 stamp = Mix(Mix(Mix(Mix(Mix(Mix(4, move), s->moves4.currentPp[i]), s->moves4.maxPp[i]), i), MoveSplitEnabled()),
+                    s->typeHints[i]);
 
     if (move == MOVE_NONE)
         MoveBody(s, i);
@@ -4996,7 +5179,7 @@ static int SectionCache(const ViewState *s)
     switch (s->screen)
     {
     case SCR_MAP:
-        return s->encView ? CACHE_MENU : CACHE_MAP;
+        return s->encView || s->berryView ? CACHE_MENU : CACHE_MAP;
     case SCR_POKEDEX:
     case SCR_POKEMON:
     case SCR_BAG:
@@ -5119,7 +5302,7 @@ static bool8 sMapShotOk;
 
 static bool8 MapCacheable(const ViewState *s)
 {
-    return s->mode == MODE_FIELD && s->dock
+    return !sBoxSearch && !sFavoritesOpen && s->mode == MODE_FIELD && s->dock
         && (s->screen == SCR_MAP || s->screen == SCR_CARD || s->screen == SCR_SAVE || s->screen == SCR_OPTION
             || s->screen == SCR_NUZLOCKE)
         && !CtrVideo_BottomInUse() && !CtrVideo_BottomWhole() && ClipIsFull();
@@ -5196,6 +5379,13 @@ static void Render(const ViewState *s)
             DrawTitleCredit();
         phase[2] = CtrPlatform_Ticks();
     }
+    else if (sBoxSearch)
+    {
+        CopyCache(CACHE_MENU);
+        phase[1] = CtrPlatform_Ticks();
+        DrawBoxSearch();
+        phase[2] = CtrPlatform_Ticks();
+    }
     else if (s->mode >= MODE_BATTLE_INFO)
     {
         CopyCache(sCache[CACHE_BATTLE] ? CACHE_BATTLE : CACHE_WIDE);
@@ -5217,7 +5407,7 @@ static void Render(const ViewState *s)
     }
     else
     {
-        if (!s->native && s->screen == SCR_MAP && !s->encView)
+        if (!s->native && s->screen == SCR_MAP && !s->encView && !s->berryView)
             EnsureMapCache(s);
         CopyCache(SectionCache(s));
         phase[1] = CtrPlatform_Ticks();
@@ -5248,6 +5438,8 @@ static void Render(const ViewState *s)
         phase[2] = CtrPlatform_Ticks();
         DrawHeader(s);
         DrawDock(s);
+        if (sFavoritesOpen)
+            DrawFavoritePopup();
     }
     phase[3] = CtrPlatform_Ticks();
     phase[4] = CtrPlatform_Ticks();
@@ -6216,11 +6408,14 @@ void CtrBottom_OpenFlyMap(u8 slot, bool8 fromBag)
     u8 x, y;
 
     sMapFly = TRUE;
+    sFlyConfirm = FALSE;
     sMapZoom = FALSE;
     sFlySlot = slot;
     sFlyFrom = fromBag ? SCR_BAG : SCR_POKEMON;
     sScreen = SCR_MAP;
     sEncView = FALSE;
+    sBerryView = FALSE;
+    sMapTools = FALSE;
     sFocus = FOCUS_NONE;
     sInside = INSIDE_NONE;
     /* The cursor where the player is, as CB2_OpenFlyMap has it. */
@@ -6234,6 +6429,7 @@ void CtrBottom_OpenFlyMap(u8 slot, bool8 fromBag)
 static void EndFlyMap(void)
 {
     sMapFly = FALSE;
+    sFlyConfirm = FALSE;
     sMapZoom = FALSE;
     sPickMapsec = MAPSEC_NONE;
     /* The A or B that ended it is not the game's. */
@@ -6248,17 +6444,31 @@ static void CancelFlyMap(void)
         return;
     EndFlyMap();
     PlaySE(SE_SELECT);
-    OpenGameScreen(sFlyFrom);
+    if (sFlyFrom != SCR_MAP)
+        OpenGameScreen(sFlyFrom);
 }
 
-/* FLY: CB_ExitFlyMap's destination, then the flight from the field as it is
- * (CtrParty_Fly). Only where the game's Fly map would let it go, with the
- * player standing in the field and nothing under way. */
-static void FlyFromMap(void)
+/* A separate confirmation prevents an accidental selection from flying. */
+static void AskFlyFromMap(void)
 {
     if (!sShown.mapFly || !sShown.flyCanFly || sPickMapsec == MAPSEC_NONE)
         return;
-    if (!FieldIdle() || !Overworld_MapTypeAllowsTeleportAndFly(gMapHeader.mapType))
+    if (!DirectFlyAllowed())
+    {
+        PlaySE(SE_FAILURE);
+        return;
+    }
+    sFlyConfirm = TRUE;
+    PlaySE(SE_SELECT);
+}
+
+/* Recheck the destination and game state at confirmation, then use the same
+ * destination setter and field effect as Fly from the party. */
+static void FlyFromMap(void)
+{
+    if (!sFlyConfirm || !sShown.flyConfirm || !sShown.mapFly || !sShown.flyCanFly || sPickMapsec == MAPSEC_NONE)
+        return;
+    if (!DirectFlyAllowed() || (sFlyFrom == SCR_MAP && DirectFlyUser() != sFlySlot))
     {
         PlaySE(SE_FAILURE);
         return;
@@ -6271,9 +6481,62 @@ static void FlyFromMap(void)
 
 static void MapTap(u8 id)
 {
+    if (sShown.berryView && id != HIT_MAP_BERRY_CLOSE && id != HIT_MAP_BERRY_NEXT)
+        return;
     switch (id)
     {
+    case HIT_MAP_TOOLS:
+        sMapTools = !sMapTools;
+        PlaySE(SE_SELECT);
+        break;
+    case HIT_MAP_BERRY_OPEN:
+        sBerryView = TRUE;
+        sBerryPage = 0;
+        sEncView = FALSE;
+        sMapTools = FALSE;
+        PlaySE(SE_SELECT);
+        break;
+    case HIT_MAP_BERRY_CLOSE:
+        sBerryView = FALSE;
+        PlaySE(SE_SELECT);
+        break;
+    case HIT_MAP_BERRY_NEXT:
+        if (sShown.berryPages > 1)
+        {
+            sBerryPage = (sShown.berryPage + 1) % sShown.berryPages;
+            PlaySE(SE_SELECT);
+        }
+        break;
+    case HIT_MAP_FLY_OPEN:
+    {
+        u8 slot = DirectFlyUser();
+        if (slot < PARTY_SIZE && DirectFlyAllowed()
+         && (sShown.pickType == MAPSECTYPE_CITY_CANFLY || sShown.pickType == MAPSECTYPE_BATTLE_FRONTIER))
+        {
+            sMapFly = TRUE;
+            sFlyConfirm = TRUE;
+            sFlySlot = slot;
+            sFlyFrom = SCR_MAP;
+            sMapTools = FALSE;
+            sFocus = FOCUS_NONE;
+            sInside = INSIDE_NONE;
+            PlaySE(SE_SELECT);
+        }
+        else
+            PlaySE(SE_FAILURE);
+        break;
+    }
+    case HIT_MAP_FLY_YES:
+        FlyFromMap();
+        break;
+    case HIT_MAP_FLY_NO:
+        sFlyConfirm = FALSE;
+        if (sFlyFrom == SCR_MAP)
+            sMapFly = FALSE;
+        PlaySE(SE_SELECT);
+        break;
     case HIT_MAP:
+        sMapTools = FALSE;
         PickMapCell(sTouch.lastX, sTouch.lastY);
         break;
     case HIT_MAP_ZOOM:
@@ -6294,7 +6557,7 @@ static void MapTap(u8 id)
         PlaySE(SE_SELECT);
         break;
     case HIT_MAP_FLY:
-        FlyFromMap();
+        AskFlyFromMap();
         break;
     case HIT_MAP_FLY_CANCEL:
         CancelFlyMap();
@@ -6366,10 +6629,39 @@ static bool8 IsGameScreenItem(u8 item)
 
 static void LeaveFocus(void);
 
+static void UseFavorite(u8 index)
+{
+    if (FieldIdle() && FavoriteSelect(index))
+    {
+        sFavoritesOpen = FALSE;
+        sForceRedraw = TRUE;
+        PressOnce(SELECT_BUTTON);
+    }
+    else
+        PlaySE(SE_FAILURE);
+}
+
 static void Activate(u8 id, u8 mode)
 {
+    if (sFavoritesOpen)
+    {
+        if (id >= HIT_FAVORITE && id < HIT_FAVORITE + FAVORITE_COUNT)
+            UseFavorite(id - HIT_FAVORITE);
+        else
+        {
+            sFavoritesOpen = FALSE;
+            sForceRedraw = TRUE;
+            PlaySE(SE_SELECT);
+        }
+        return;
+    }
     if (id == HIT_NONE)
         return;
+    if (sBoxSearch)
+    {
+        BoxSearchTap(id);
+        return;
+    }
     CtrLog_Write(CTR_LOG_INPUT, "bottom screen: tap %02x (mode %u screen %u)", id, mode, sShown.screen);
     if (mode >= MODE_BATTLE_INFO)
     {
@@ -6379,11 +6671,30 @@ static void Activate(u8 id, u8 mode)
         return;
     }
 
+    /* While the question is visible, header, dock and the map cannot act. */
+    if (sFlyConfirm)
+    {
+        if (id == HIT_MAP_FLY_YES || id == HIT_MAP_FLY_NO)
+            MapTap(id);
+        return;
+    }
+
     /* Y: SELECT in the field, the registered item. RUN: running by default. */
     if (id == HIT_COLUMN + COL_Y)
     {
         if (mode == MODE_FIELD && FieldIdle() && gSaveBlock1Ptr->registeredItem != ITEM_NONE)
-            PressOnce(SELECT_BUTTON);
+        {
+            u16 items[FAVORITE_COUNT];
+            if (FavoriteItems(items) > 1)
+            {
+                sFavoritesOpen = TRUE;
+                sFavoriteCursor = 0;
+                sForceRedraw = TRUE;
+                PlaySE(SE_SELECT);
+            }
+            else
+                PressOnce(SELECT_BUTTON);
+        }
         return;
     }
     if (id == HIT_COLUMN + COL_RUN)
@@ -6525,7 +6836,7 @@ static void Activate(u8 id, u8 mode)
         return;
     }
     /* The title: the wild list's toggle, on the map. */
-    if (id == HIT_MAP_INFO)
+    if (id == HIT_MAP_INFO && !sShown.berryView)
     {
         MapExtrasTap(id);
         return;
@@ -6832,7 +7143,7 @@ uint16_t CtrBottom_FilterKeys(uint16_t held)
      * forbids the reset (a link save). */
     if ((held & CTR_SOFT_RESET_KEYS) == CTR_SOFT_RESET_KEYS && !gSoftResetDisabled)
         return sFocus != FOCUS_NONE || sInside != INSIDE_NONE || sSwallow ? CTR_SOFT_RESET_KEYS : held;
-    return sFocus != FOCUS_NONE || sInside != INSIDE_NONE || sSwallow || sMapFly ? 0 : held;
+    return sFocus != FOCUS_NONE || sInside != INSIDE_NONE || sSwallow || sMapFly || sDexNotes || sBoxSearch || sFavoritesOpen ? 0 : held;
 }
 
 /* Whether the dock is on screen: not in battle, not under the boxes or the
@@ -6983,18 +7294,91 @@ static void ProcessKeys(u8 mode)
 
     if (sSwallow && !(in->held & CTR_KEY_GAME) && !(in->physicalHeld & (CTR_KEY_X | CTR_KEY_Y)))
         sSwallow = FALSE;
+    if (sFavoritesOpen)
+    {
+        u16 items[FAVORITE_COUNT];
+        u8 count = FavoriteItems(items);
+        if (down & B_BUTTON)
+        {
+            sFavoritesOpen = FALSE;
+            sSwallow = TRUE;
+            sForceRedraw = TRUE;
+            PlaySE(SE_SELECT);
+        }
+        else if (count && (down & (DPAD_UP | DPAD_DOWN)))
+        {
+            sFavoriteCursor = (sFavoriteCursor + count + ((down & DPAD_UP) ? -1 : 1)) % count;
+            sForceRedraw = TRUE;
+            PlaySE(SE_SELECT);
+        }
+        else if (down & A_BUTTON)
+        {
+            sSwallow = TRUE;
+            UseFavorite(sFavoriteCursor);
+        }
+        return;
+    }
+    if (sBoxSearch)
+    {
+        if (down & B_BUTTON)
+            BoxSearchBack();
+        else if (down & A_BUTTON)
+            BoxSearchSubmit();
+        else if (sBoxSearchResults && (down & (DPAD_RIGHT | R_BUTTON)))
+            BoxSearchPage(1);
+        else if (sBoxSearchResults && (down & (DPAD_LEFT | L_BUTTON)))
+            BoxSearchPage(-1);
+        return;
+    }
     if (!ColumnShown(mode))
     {
         if (sFocus != FOCUS_NONE || sInside != INSIDE_NONE)
             LeaveFocus();
         return;
     }
+    if (sDexNotes && sShown.dexNotes)
+    {
+        if (down & B_BUTTON)
+        {
+            sDexNotes = FALSE;
+            sSwallow = TRUE;
+            PlaySE(SE_SELECT);
+        }
+        else if (down & (A_BUTTON | DPAD_RIGHT | R_BUTTON))
+        {
+            sDexNotesPage = (sDexNotesPage + 1) % DexNotesPages(sShown.dx.species);
+            PlaySE(SE_SELECT);
+        }
+        else if (down & (DPAD_LEFT | L_BUTTON))
+        {
+            u8 n = DexNotesPages(sShown.dx.species);
+            sDexNotesPage = (sDexNotesPage + n - 1) % n;
+            PlaySE(SE_SELECT);
+        }
+        return;
+    }
     if (sMapFly)
     {
         if (sShown.mapFly && (down & A_BUTTON))
-            FlyFromMap();
+        {
+            if (sShown.flyConfirm)
+                FlyFromMap();
+            else if (!sFlyConfirm)
+                AskFlyFromMap();
+        }
         else if (sShown.mapFly && (down & B_BUTTON))
-            CancelFlyMap();
+        {
+            if (sShown.flyConfirm)
+            {
+                sFlyConfirm = FALSE;
+                if (sFlyFrom == SCR_MAP)
+                    sMapFly = FALSE;
+                sSwallow = TRUE;
+                PlaySE(SE_SELECT);
+            }
+            else if (!sFlyConfirm)
+                CancelFlyMap();
+        }
         return;
     }
     /* A tap took the screen elsewhere. */
@@ -7098,7 +7482,7 @@ static bool8 MapCursorOnlyMoved(const ViewState *now, const ViewState *shown)
     if (now->screen != SCR_MAP || now->mode != MODE_FIELD || !now->dock || !shown->dock
      || now->mapsec == MAPSEC_NONE || shown->mapsec == MAPSEC_NONE
      /* The wild list has no marks to move; the clock banner lies over them. */
-     || now->encView || shown->encView || now->clockNotice || shown->clockNotice
+     || now->encView || shown->encView || now->berryView || shown->berryView || now->clockNotice || shown->clockNotice
      /* Nothing walks on the Fly map; its icons are not in the cache. */
      || now->mapFly || shown->mapFly
      || (now->cursorX == shown->cursorX && now->cursorY == shown->cursorY
@@ -7317,7 +7701,7 @@ void CtrBottom_SoftReset(void)
     sInside = INSIDE_NONE;
     sSwallow = FALSE;
     sScreen = SCR_MAP;
-    sMapZoom = sMapFly = FALSE;
+    sMapZoom = sMapFly = sFlyConfirm = FALSE;
     sOptPage = CAT_GENERAL;
     sOptSub = 0;
     sOptFocus = 0;
@@ -7325,6 +7709,11 @@ void CtrBottom_SoftReset(void)
     sPickMapsec = MAPSEC_NONE;
     sEncView = FALSE;
     sEncPage = 0;
+    sBerryView = FALSE;
+    sBerryPage = 0;
+    sMapTools = FALSE;
+    sDexNotes = FALSE;
+    sDexNotesPage = 0;
     sSaveStep = SAVE_ASK;
     sAsk.kind = sAsked.kind = ASK_NONE;
     sBattleTap = HIT_NONE;
@@ -7587,6 +7976,14 @@ void CtrBottom_Frame(void)
     sFrames = frames;
     sClassicMenus = CtrExtras_Get("classic_menus") == 1;
     mode = CurrentMode();
+    if (sFavoritesOpen && (mode != MODE_FIELD || !FieldIdle()))
+    {
+        sFavoritesOpen = FALSE;
+        sForceRedraw = TRUE;
+    }
+    if (mode != MODE_POKEDEX || (sDexNotes && sShown.native == NATIVE_DEX
+        && sShown.dx.species != sDexNotesSpecies))
+        sDexNotes = FALSE;
     /* Away from the action menu its labels may give way: looked at again. */
     if (mode != MODE_BATTLE_ACTION)
         sQuickWarmBall = ITEM_NONE;
@@ -7599,7 +7996,7 @@ void CtrBottom_Frame(void)
         sWarmKey = sWarmIdxKey = 0xFFFFFFFF;
     }
     if (sMapFly && (gMain.inBattle || sScreen != SCR_MAP))
-        sMapFly = FALSE;
+        sMapFly = sFlyConfirm = FALSE;
     if (BattleIntro(mode))
         return;
     /* A screen to leave for, not taken by the one on show as it closed: the
@@ -7695,7 +8092,7 @@ void CtrBottom_Frame(void)
         }
         sForceRedraw = TRUE;
     }
-    if (!sForceRedraw && MapCursorOnlyMoved(&sState, &sShown) && MoveMapCursor(&sShown, &sState))
+    if (!sBoxSearch && !sFavoritesOpen && !sForceRedraw && MapCursorOnlyMoved(&sState, &sShown) && MoveMapCursor(&sShown, &sState))
     {
         sShown = sState;
         BottomProfile(frames, mode, ticks, 1);
@@ -7703,7 +8100,7 @@ void CtrBottom_Frame(void)
     }
     /* A press, the focus, a cursor, the clock, an option's value: only the
      * part that changes is drawn. */
-    if (!sForceRedraw && !CtrVideo_BottomWhole() && sShown.mode != 0xFF
+    if (!sBoxSearch && !sFavoritesOpen && !sForceRedraw && !CtrVideo_BottomWhole() && sShown.mode != 0xFF
      && memcmp(&sState, &sShown, sizeof(sState)) != 0 && PartialRedraw(&sState))
     {
         sShown = sState;

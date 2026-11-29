@@ -1,0 +1,116 @@
+--- a/data/maps/Route128/scripts.inc
++++ b/data/maps/Route128/scripts.inc
+@@ -13,9 +13,22 @@
+ 
+ Route128_EventScript_KyogreAwakenedScene::
+ 	lockall
++#ifdef PORT_BRIDGE
++    @ Start wide enough for the weather and Archie to register together.
++    camera_pair LOCALID_PLAYER, LOCALID_ROUTE128_ARCHIE
++    camera_height 8
++    camera_orbit 90, 85, -4, 100
++#endif
+ 	delay 20
+ 	applymovement LOCALID_ROUTE128_ARCHIE, Route128_Movement_ArchieLookAround
+ 	waitmovement 0
++#ifdef PORT_BRIDGE
++    camera_pair LOCALID_PLAYER, LOCALID_ROUTE128_ARCHIE
++    camera_height 8
++    camera_orbit 72, 60, -6, 115
++    waitcamera
++    camera_orbit 900, 53, -6, 115
++#endif
+ 	msgbox Route128_Text_ArchieWhatHappened, MSGBOX_DEFAULT
+ 	closemessage
+ 	applymovement LOCALID_ROUTE128_ARCHIE, Route128_Movement_ArchieBackUp
+@@ -26,20 +39,44 @@
+ 	waitmovement 0
+ 	applymovement LOCALID_ROUTE128_ARCHIE, Common_Movement_WalkInPlaceFasterUp
+ 	waitmovement 0
++#ifdef PORT_BRIDGE
++    @ Maxie's arrival changes the emphasis to the two leaders.
++    camera_pair LOCALID_ROUTE128_ARCHIE, LOCALID_ROUTE128_MAXIE
++    camera_height 8
++    camera_orbit 72, 75, -4, 65
++    waitcamera
++#endif
+ 	msgbox Route128_Text_MaxieDoYouUnderstandNow, MSGBOX_DEFAULT
+ 	closemessage
+ 	applymovement LOCALID_ROUTE128_MAXIE, Route128_Movement_MaxieApproachPlayer
+ 	waitmovement 0
+ 	applymovement LOCALID_PLAYER, Common_Movement_WalkInPlaceFasterUp
+ 	waitmovement 0
++#ifdef PORT_BRIDGE
++    camera_pair LOCALID_PLAYER, LOCALID_ROUTE128_MAXIE
++    camera_height 8
++    camera_orbit 72, 60, -6, 115
++    waitcamera
++    camera_orbit 1200, 53, -6, 115
++#endif
+ 	msgbox Route128_Text_MaxieResposibilityFallsToArchieAndMe, MSGBOX_DEFAULT
+ 	closemessage
+ 	applymovement LOCALID_ROUTE128_ARCHIE, Route128_Movement_ArchieRunLeft
+ 	applymovement LOCALID_PLAYER, Common_Movement_WalkInPlaceFasterLeft
+ 	applymovement LOCALID_ROUTE128_MAXIE, Route128_Movement_MaxieWalkLeft
+ 	waitmovement 0
++#ifdef PORT_BRIDGE
++    camera_pair LOCALID_PLAYER, LOCALID_ROUTE128_MAXIE
++    camera_orbit 90, 85, -2, 90
++    waitcamera
++#endif
+ 	msgbox Route128_Text_MaxieThisDefiesBelief, MSGBOX_DEFAULT
+ 	closemessage
++#ifdef PORT_BRIDGE
++    @ Stay with the player as the leaders leave, then Steven arrives.
++    camera_pair LOCALID_PLAYER, LOCALID_PLAYER
++    camera_orbit 72, 80, -2, 90
++#endif
+ 	delay 40
+ 	applymovement LOCALID_ROUTE128_MAXIE, Route128_Movement_MaxieExit
+ 	applymovement LOCALID_ROUTE128_ARCHIE, Route128_Movement_ArchieExit
+@@ -55,16 +92,33 @@
+ 	waitmovement 0
+ 	applymovement LOCALID_PLAYER, Common_Movement_WalkInPlaceFasterRight
+ 	waitmovement 0
++#ifdef PORT_BRIDGE
++    camera_pair LOCALID_PLAYER, LOCALID_ROUTE128_STEVEN
++    camera_height 8
++    camera_orbit 72, 60, -6, 65
++    waitcamera
++#endif
+ 	msgbox Route128_Text_StevenWhatIsHappening, MSGBOX_DEFAULT
+ 	closemessage
+ 	applymovement LOCALID_ROUTE128_STEVEN, Route128_Movement_StevenWalkUp
+ 	applymovement LOCALID_PLAYER, Common_Movement_WalkInPlaceFasterUp
+ 	waitmovement 0
++#ifdef PORT_BRIDGE
++    @ Ease wider during the longer explanation of the weather.
++    camera_orbit 1200, 78, -4, 65
++#endif
+ 	msgbox Route128_Text_StevenWholeWorldWillDrown, MSGBOX_DEFAULT
+ 	applymovement LOCALID_ROUTE128_STEVEN, Common_Movement_WalkInPlaceFasterDown
+ 	waitmovement 0
++#ifdef PORT_BRIDGE
++    camera_orbit 120, 60, -6, 65
++#endif
+ 	msgbox Route128_Text_StevenImGoingToSootopolis, MSGBOX_DEFAULT
+ 	closemessage
++#ifdef PORT_BRIDGE
++    camera_pair LOCALID_PLAYER, LOCALID_PLAYER
++    camera_orbit 90, 80, -2, 90
++#endif
+ 	applymovement LOCALID_ROUTE128_STEVEN, Common_Movement_WalkInPlaceFasterDown
+ 	waitmovement 0
+ 	delay 50
+@@ -73,6 +127,11 @@
+ 	delay 15
+ 	removeobject LOCALID_ROUTE128_STEVEN
+ 	waitfieldeffect FLDEFF_NPCFLY_OUT
++#ifdef PORT_BRIDGE
++    camera_return 90
++    waitcamera
++    camera_end
++#endif
+ 	clearflag FLAG_HIDE_MAP_NAME_POPUP
+ 	setvar VAR_ROUTE128_STATE, 2
+ 	releaseall

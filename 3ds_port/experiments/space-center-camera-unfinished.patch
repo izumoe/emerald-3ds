@@ -1,0 +1,63 @@
+--- a/data/maps/MossdeepCity_SpaceCenter_2F/scripts.inc
++++ b/data/maps/MossdeepCity_SpaceCenter_2F/scripts.inc
+@@ -187,6 +187,12 @@
+     waitcamera
+ #endif
+ 	msgbox MossdeepCity_SpaceCenter_2F_Text_StevenWhyStealRocketFuel, MSGBOX_DEFAULT
++#ifdef PORT_BRIDGE
++    @ Shift to the opposing speakers when Maxie explains the plan.
++    camera_pair LOCALID_SPACE_CENTER_2F_STEVEN, LOCALID_SPACE_CENTER_MAXIE
++    camera_orbit 60, 65, -4, 110
++    waitcamera
++#endif
+ 	msgbox MossdeepCity_SpaceCenter_2F_Text_MaxieUseFuelToEruptVolcano, MSGBOX_DEFAULT
+ 	closemessage
+ #ifdef PORT_BRIDGE
+@@ -272,6 +278,14 @@
+ 	waitstate
+ 
+ MossdeepCity_SpaceCenter_2F_EventScript_DefeatedMaxieTabitha::
++#ifdef PORT_BRIDGE
++    @ Keep Maxie and Tabitha together for their admission of defeat.
++    camera_pair LOCALID_SPACE_CENTER_MAXIE, LOCALID_SPACE_CENTER_TABITHA
++    camera_height 8
++    camera_orbit 72, 65, -4, 110
++    waitcamera
++    camera_orbit 600, 60, -4, 110
++#endif
+ 	msgbox MossdeepCity_SpaceCenter_2F_Text_MaxieWeFailedIsAquaAlsoMisguided, MSGBOX_DEFAULT
+ 	closemessage
+ 	delay 20
+@@ -285,6 +299,11 @@
+ 	delay 20
+ 	msgbox MossdeepCity_SpaceCenter_2F_Text_MaxieWeWillGiveUp, MSGBOX_DEFAULT
+ 	closemessage
++#ifdef PORT_BRIDGE
++    camera_return 60
++    waitcamera
++    camera_end
++#endif
+ 	setvar VAR_MOSSDEEP_CITY_STATE, 3
+ 	fadedefaultbgm
+ 	fadescreen FADE_TO_BLACK
+@@ -305,8 +324,20 @@
+ 	turnobject LOCALID_SPACE_CENTER_2F_RICH_BOY, DIR_NORTH
+ 	call MossdeepCity_SpaceCenter_2F_EventScript_StevenFacePlayer
+ 	fadescreen FADE_FROM_BLACK
++#ifdef PORT_BRIDGE
++    camera_pair LOCALID_PLAYER, LOCALID_SPACE_CENTER_2F_STEVEN
++    camera_height 8
++    camera_orbit 60, 60, -4, 120
++    waitcamera
++    camera_orbit 600, 55, -4, 120
++#endif
+ 	msgbox MossdeepCity_SpaceCenter_2F_Text_StevenThankYouComeSeeMeAtHome, MSGBOX_DEFAULT
+ 	closemessage
++#ifdef PORT_BRIDGE
++    camera_return 60
++    waitcamera
++    camera_end
++#endif
+ 	fadescreen FADE_TO_BLACK
+ 	setflag FLAG_DEFEATED_MAGMA_SPACE_CENTER
+ 	setflag FLAG_HIDE_MOSSDEEP_CITY_STEVENS_HOUSE_STEVEN

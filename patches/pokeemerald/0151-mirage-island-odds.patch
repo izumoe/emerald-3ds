@@ -1,0 +1,22 @@
+--- a/src/time_events.c
++++ b/src/time_events.c
+@@ -41,6 +41,11 @@
+ 
+ bool8 IsMirageIslandPresent(void)
+ {
++#ifdef PORT_BRIDGE
++    // The saved daily Mirage value drives both the lookout and Route 130.
++    // This is stable across repeated conversations, reloads and party changes.
++    return (GetMirageRnd() >> 16) % 5 == 0;
++#else
+     u16 rnd = GetMirageRnd() >> 16;
+     int i;
+ 
+@@ -49,6 +54,7 @@
+             return TRUE;
+ 
+     return FALSE;
++#endif
+ }
+ 
+ void UpdateShoalTideFlag(void)

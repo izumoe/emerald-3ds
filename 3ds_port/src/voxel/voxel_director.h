@@ -7,7 +7,7 @@
 /* Offsets in world tiles from the gameplay target when Begin is called.
  * move/hold are rendered frames (normally 60 Hz), move must be nonzero.
  * zoom is distance relative to gameplay: clamped to 0.50..1.20.
- * pitch is an offset in degrees, clamped to +/-8 and absolute 30..55.
+ * pitch is an offset in degrees, clamped to -24..8 and absolute 18..55.
  * FOV stays unchanged; yaw follows the same easing as the other components. */
 typedef struct {
     float x, z, zoom, pitch;

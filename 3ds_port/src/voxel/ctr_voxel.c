@@ -43,6 +43,7 @@
 #include "voxel_atlas.h"
 #include "voxel_battle.h"
 #include "voxel_camera.h"
+#include "voxel_cinematic_lens.h"
 #include "voxel_entities.h"
 #include "voxel_regions.h"
 #include "voxel_mesh_builder.h"
@@ -54,6 +55,14 @@
 #include "voxel_lighting.h"
 #include "voxel_sign.h"
 #include "voxel_shaft_profiles.h"
+#include "voxel_shaft_motion.h"
+#include "voxel_atmosphere.h"
+#include "voxel_dapple.h"
+#include "voxel_flashlight.h"
+#include "voxel_sunlight.h"
+#include "voxel_weather_profiles.h"
+#include "voxel_rain.h"
+#include "voxel_underwater.h"
 
 #define VOXEL_SHADER_PATH "romfs:/shaders/voxel.shbin"
 
@@ -139,7 +148,8 @@ typedef struct
  * dense town would leave the player undrawn, which is a far worse failure
  * than a missing wall.
  */
-#define VOXEL_SPRITE_RESERVE (VOXEL_SPRITE_SLOTS * 6u + 32u)
+/* A grass effect can use four quads rather than a single sprite quad. */
+#define VOXEL_SPRITE_RESERVE (VOXEL_SPRITE_SLOTS * 24u + 32u)
 #define VOXEL_REFLECTION_RESERVE (VOXEL_SPRITE_SLOTS * VOXEL_REFLECTION_VERTICES + VOXEL_CLOUD_VERTICES)
 #define VOXEL_DYNAMIC_VERTICES (VOXEL_SPRITE_RESERVE + VOXEL_SHADOW_RESERVE + VOXEL_REFLECTION_RESERVE)
 #define VOXEL_SHADOW_FIRST VOXEL_SPRITE_RESERVE
@@ -220,8 +230,8 @@ static int sUniDappleU = -1, sUniDappleV = -1;
  * the tree texture loads (BrightenCrowns). */
 #define VOXEL_TREE_BRIGHTNESS 1.12f
 /* The sun dapples' pattern; see MakeDapple. */
-static C3D_Tex sDappleTex;
-static bool sHaveDapple;
+static C3D_Tex sDappleTex, sForestDappleTex, sCausticTex, sWaterNoiseTex;
+static bool sHaveDapple, sHaveForestDapple, sHaveCaustic, sHaveWaterNoise;
 /* Where the current map's origin lies on the ground the dapples are laid
  * over: crossing into a connected map moves the origin, not the pattern. */
 static int sDappleAnchorX, sDappleAnchorZ;
@@ -230,6 +240,10 @@ static VoxelGpuVertex *sRays;
 static unsigned sRayCount;
 /* The sunlit dust's vertices, rewritten every frame, linear; see DrawMotes. */
 static VoxelGpuVertex *sMotes;
+#if CTR_VOXEL_LIGHTING
+static uint32_t sMotesBuiltFrame;
+static bool sMotesBuilt;
+#endif
 /* Authored, camera-facing world-space light shafts. Updated once per frame,
  * before either eye draws, so stereo draws share the same vertices. */
 #define VOXEL_SHAFT_MAX 14
@@ -242,9 +256,16 @@ static unsigned sShaftCount;
 #if CTR_VOXEL_LIGHTING
 static int sShaftOriginX, sShaftOriginZ;
 static float sShaftBrightness;
+static bool sShaftUnderwater;
+static VoxelShaftWeather sShaftWeather;
 #endif
 /* This frame's bloom strength, for the 2D compositor (CtrVoxel_Bloom). */
 static float sBloomStrength;
+#if CTR_VOXEL_LIGHTING
+/* Smoothed once per frame, shared by both eyes. */
+static float sDroughtBlend;
+static float sFilmBurnX, sFilmBurnY, sFilmBurnPulse;
+#endif
 /* The fog's drifting banks and the dark of a cave (FogSheets, MakeGloom). */
 static C3D_Tex sFogTex, sGloomTex;
 static VoxelGpuVertex *sFogSheets;
@@ -260,12 +281,29 @@ typedef struct
 static shaderProgram_s sWeatherProgram;
 static bool sHaveWeatherProgram, sOwnsWeather;
 static int sUniBoxOffset = -1, sUniBoxSize = -1, sUniBoxBase = -1, sUniAcross = -1, sUniAlong = -1;
-static WeatherVertex *sStreaks, *sFlakes;
+static WeatherVertex *sStreaks, *sFlakes, *sBubbles;
+static unsigned sStreakCapacity;
+/* Rain splashes or ash settling: mutually exclusive, sharing one buffer and
+ * prepared once per frame for both stereo eyes. */
+#define VOXEL_RAIN_IMPACTS_MAX 40u
+#define VOXEL_RAIN_IMPACT_VERTICES 36u
+static VoxelGpuVertex *sGroundWeather;
+static unsigned sGroundWeatherVertices;
+#if CTR_VOXEL_LIGHTING
+static int sGroundWeatherOriginX, sGroundWeatherOriginZ;
+static double sWeatherSeconds;
+static VoxelFogHeightState sFogHeight;
+static VoxelDappleBreeze sDappleBreeze;
+static VoxelDappleSun sDappleSun;
+#endif
 #if CTR_VOXEL_LIGHTING
 static float sGloomX, sGloomY;
 #endif
 #if CTR_VOXEL_LIGHTING
 static void MakeDapple(void);
+static void MakeForestDapple(void);
+static void MakeCaustic(void);
+static void MakeWaterNoise(void);
 static void MakeRays(void);
 static void MakeMotes(void);
 static void PrepareShafts(void);
@@ -273,6 +311,9 @@ static void MakeShafts(void);
 static void MakeFog(void);
 static void MakeGloom(void);
 static void MakeWeather(void);
+static void MakeGroundWeather(void);
+static void PrepareRainImpacts(void);
+static void PrepareAshContacts(void);
 static void LoadWeatherProgram(void);
 static void FadeFor(bool sprites);
 #endif
@@ -290,6 +331,12 @@ static unsigned sStagingUsed, sChunkUploads;
 static VoxelGpuVertex *sDynamic;       /* billboards and shadows, linear */
 static VoxelBuilder sBuilder;
 static VoxelCamera sCamera, sFollowCamera;
+static struct {
+    VoxelLensTween roll, focus, dolly;
+    unsigned focusActor;
+    bool focusActorActive;
+    float referenceDepth, referenceFov, focusFromOffset;
+} sCinematicLens;
 static VoxelDirector sDirector;
 static struct {
     unsigned a,b;
@@ -335,6 +382,11 @@ static bool sAtlasUploadPending;
  * generation it had then, and the next of its slots to write out. */
 static uint8_t sAnimDirty[128];
 static bool sAnimPending, sAnimActive, sAnimFresh;
+/* Battle Dome floor lights cycle palette 8 instead of writing tile graphics. */
+extern const struct Tileset gTileset_BattleDome;
+extern uint16_t gPlttBufferUnfaded[];
+static bool sDomePaletteValid;
+static uint16_t sDomePalette[16];
 static uint32_t sAnimWaitFrom;
 static VoxelAnimPass sAnimPass;
 static VoxelAtlasSlot *sAnimAtlas[VOXEL_ANIM_PAIRS];
@@ -822,6 +874,7 @@ static float sStereoRequested, sStableOverlayShift;
 static bool sStereoStableOverlay;
 static bool sStereoDialogue;
 static int sDrawEye = -1;
+static VoxelFlashFacing sFlashFacing;
 static float StereoIod(float *screen);
 static float CameraTanX(void);
 static void StereoConstrainOverlay(bool active);
@@ -889,10 +942,16 @@ static void CameraMatrices(C3D_Mtx *projection, C3D_Mtx *view, bool fit, int eye
     }
     if (fit)
         FitToLogicalSurface(projection);
+    float roll = sCinematicLens.roll.value * (3.14159265358979323846f / 180.0f);
+    float yaw = sCamera.yaw * (3.14159265358979323846f / 180.0f);
+    float pitch = sCamera.pitch * (3.14159265358979323846f / 180.0f);
+    float sr = sinf(roll), cr = cosf(roll);
     Mtx_LookAt(view,
                FVec3_New(sCamera.x, sCamera.y, sCamera.z),
                FVec3_New(sCamera.targetX, sCamera.targetY, sCamera.targetZ),
-               FVec3_New(0.0f, 1.0f, 0.0f), false);
+               FVec3_New(cr * -sinf(yaw) * sinf(pitch) + sr * cosf(yaw),
+                         cr * cosf(pitch),
+                         cr * -cosf(yaw) * sinf(pitch) - sr * sinf(yaw)), false);
     if (sSwoopHeight < 1.0f)
     {
         /* The pop-up book (CtrVoxel_SetSwoop): the world squashed towards
@@ -947,10 +1006,11 @@ bool CtrVoxel_ProjectPictureTile(float tileX, float tileY, float *screenX, float
                              playerZ + 0.5f + tileY + 1.0f, screenX, screenY);
 }
 
-bool CtrVoxel_PlayerLightSpot(float *x, float *y, float *scaleX, float *scaleY)
+bool CtrVoxel_PlayerLightSpot(float *x, float *y, float *scaleX, float *scaleY,
+                              float *forwardX, float *forwardY)
 {
     C3D_Mtx projection, view;
-    float playerX, playerZ, cx, cz, x0, y0, x1, y1;
+    float playerX, playerZ, cx, cz, x0, y0, x1, y1, eastX, eastY, southX, southY;
 
     if (!sReady)
         return false;
@@ -966,11 +1026,21 @@ bool CtrVoxel_PlayerLightSpot(float *x, float *y, float *scaleX, float *scaleY)
     if (!ProjectWorldPoint(&view, cx - 1.0f, sCamera.ground, cz, &x0, &y0)
      || !ProjectWorldPoint(&view, cx + 1.0f, sCamera.ground, cz, &x1, &y1))
         return false;
+    eastX = (x1 - x0) * 0.5f;
+    eastY = (y1 - y0) * 0.5f;
     *scaleX = fabsf(x1 - x0) / 32.0f;
     if (!ProjectWorldPoint(&view, cx, sCamera.ground, cz - 1.0f, &x0, &y0)
      || !ProjectWorldPoint(&view, cx, sCamera.ground, cz + 1.0f, &x1, &y1))
         return false;
+    southX = (x1 - x0) * 0.5f;
+    southY = (y1 - y0) * 0.5f;
     *scaleY = fabsf(y1 - y0) / 32.0f;
+    if (forwardX || forwardY)
+    {
+        VoxelFlash_StepFacing(&sFlashFacing, VoxelEntities_PlayerFacing(), sFrame);
+        if (forwardX) *forwardX = eastX * sFlashFacing.x + southX * sFlashFacing.z;
+        if (forwardY) *forwardY = eastY * sFlashFacing.x + southY * sFlashFacing.z;
+    }
     return *scaleX > 0.01f && *scaleY > 0.01f;
 }
 
@@ -2257,6 +2327,9 @@ static void BrightenCrowns(uint16_t *texels)
 
 bool CtrVoxel_Init(void)
 {
+#if CTR_VOXEL_LIGHTING
+    sDroughtBlend = 0.0f;
+#endif
     sLampReady = false;
     sLampVertices = sLampGroundVertices = 0;
     const char *step = "open " VOXEL_SHADER_PATH;
@@ -2389,12 +2462,15 @@ bool CtrVoxel_Init(void)
     C3D_TexSetWrap(&sTreeAtlas, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
 #if CTR_VOXEL_LIGHTING
     MakeDapple();
+    MakeCaustic();
+    MakeWaterNoise();
     MakeRays();
     MakeMotes();
     MakeShafts();
     MakeFog();
     MakeGloom();
     MakeWeather();
+    MakeGroundWeather();
 #endif
 
     /* Not fatal: without models the houses stay their cells' flat drawing. */
@@ -2413,6 +2489,11 @@ bool CtrVoxel_Init(void)
         if (sBuildingAnimOut == NULL)
             CtrLog_Write(CTR_LOG_ERROR, "VOXEL: no linear memory for the buildings' animated texels");
     }
+#if CTR_VOXEL_LIGHTING
+    /* The optional alternate pattern comes after the existing effects and
+     * building animation, which take priority when linear memory is tight. */
+    MakeForestDapple();
+#endif
     sAnimActive = false;
     sReady = true;
     CtrLog_Write(CTR_LOG_VIDEO, "VOXEL stream policy 7: drafts for holes, hashed chunk lookup");
@@ -2442,6 +2523,11 @@ fail:
 
 void CtrVoxel_Shutdown(void)
 {
+    sFlashFacing = (VoxelFlashFacing){0};
+#if CTR_VOXEL_LIGHTING
+    sDappleSun = (VoxelDappleSun){0};
+    sShaftWeather = (VoxelShaftWeather){0};
+#endif
     CtrVoxel_CancelCamera();
     LampsRelease(true);
     StreamStop();
@@ -2479,6 +2565,24 @@ void CtrVoxel_Shutdown(void)
         memset(&sDappleTex, 0, sizeof(sDappleTex));
     }
     sHaveDapple = false;
+    if (sForestDappleTex.data != NULL)
+    {
+        C3D_TexDelete(&sForestDappleTex);
+        memset(&sForestDappleTex, 0, sizeof(sForestDappleTex));
+    }
+    sHaveForestDapple = false;
+    if (sCausticTex.data != NULL)
+    {
+        C3D_TexDelete(&sCausticTex);
+        memset(&sCausticTex, 0, sizeof(sCausticTex));
+    }
+    sHaveCaustic = false;
+    if (sWaterNoiseTex.data != NULL)
+    {
+        C3D_TexDelete(&sWaterNoiseTex);
+        memset(&sWaterNoiseTex, 0, sizeof(sWaterNoiseTex));
+    }
+    sHaveWaterNoise = false;
     linearFree(sRays);
     sRays = NULL;
     sRayCount = 0;
@@ -2502,7 +2606,12 @@ void CtrVoxel_Shutdown(void)
     sHaveFog = sHaveGloom = sOwnsFog = false;
     linearFree(sStreaks);
     linearFree(sFlakes);
-    sStreaks = sFlakes = NULL;
+    linearFree(sBubbles);
+    sStreaks = sFlakes = sBubbles = NULL;
+    sStreakCapacity = 0;
+    linearFree(sGroundWeather);
+    sGroundWeather = NULL;
+    sGroundWeatherVertices = 0;
     sOwnsWeather = false;
     for (unsigned i = 0; i < VOXEL_BUILDING_PAGES; ++i)
     {
@@ -5570,7 +5679,10 @@ static void AnimBegin(const VoxelMapInstance *inst)
      * writes the same tiles every 16 frames, and finding the slots - every
      * id of every atlas in view - cost as much as composing them.
      */
+    bool dome = inst->secondaryTileset == &gTileset_BattleDome;
+
     again = sAnimPass.targets != 0 && !sAnimPass.full
+         && sAnimPass.paletteId == (dome ? 8u : 16u)
          && memcmp(sAnimPass.work, sAnimDirty, sizeof(sAnimDirty)) == 0;
     for (unsigned a = 0; a < VOXEL_ATLAS_SLOTS && again; ++a)
     {
@@ -5592,6 +5704,8 @@ static void AnimBegin(const VoxelMapInstance *inst)
         VoxelAnim_Begin(&sAnimPass, sAnimDirty);
         ++sStats.animationBegins;
     }
+    if (dome)
+        VoxelAnim_SetPalette(&sAnimPass, 8, sDomePalette);
     memset(sAnimDirty, 0, sizeof(sAnimDirty));
     sAnimPending = false;
     /* a pass that had no room for every atlas starts the next one with the
@@ -5638,6 +5752,19 @@ static void AnimateTiles(const VoxelMapInstance *inst)
     unsigned count = 0, used = 0, slots = 0;
     uint8_t *staging = (uint8_t *)sAtlasStaging;
 
+    if (inst->secondaryTileset == &gTileset_BattleDome)
+    {
+        const uint16_t *palette = gPlttBufferUnfaded + 8u * 16u;
+
+        if (!sDomePaletteValid || memcmp(sDomePalette, palette, sizeof(sDomePalette)) != 0)
+        {
+            memcpy(sDomePalette, palette, sizeof(sDomePalette));
+            sDomePaletteValid = true;
+            sAnimPending = sAnimFresh = true;
+        }
+    }
+    else
+        sDomePaletteValid = false;
     sAnimFrameStart = svcGetSystemTick();
     if (!sAnimActive)
     {
@@ -6033,7 +6160,7 @@ static bool ScriptMove(unsigned frames,int distance,int pitch,int yaw,int yawLim
     VoxelCamera follow = sDirector.active ? sFollowCamera : sCamera;
     /* Retarget from the displayed pose, preserving the independent gameplay view. */
     distance = distance<50 ? 50 : distance>120 ? 120 : distance;
-    pitch = pitch < -8 ? -8 : pitch>8 ? 8 : pitch;
+    pitch = pitch < -24 ? -24 : pitch>8 ? 8 : pitch;
     yaw = yaw < -yawLimit ? -yawLimit : yaw>yawLimit ? yawLimit : yaw;
     VoxelCamera anchor=follow;
     anchor.targetX=x; anchor.targetZ=z; anchor.ground=ground;
@@ -6102,7 +6229,7 @@ bool CtrVoxel_ScriptView(unsigned frames,int distance,int pitch,int yaw)
     anchor.targetZ=map->originY+sScenicZ+0.5f+sScriptCamera.offsetZ;
     anchor.ground=VoxelRelief_SurfaceAt(anchor.targetX,anchor.targetZ);
     anchor.focusHeight=sScriptCamera.height16/16.0f;
-    anchor.distance=follow.distance*(distance<50?50:distance>180?180:distance)/100.0f;
+    anchor.distance=follow.distance*(distance<50?50:distance>300?300:distance)/100.0f;
     anchor.pitch=pitch<30?30:pitch>55?55:pitch;
     anchor.yaw=yaw<-60?-60:yaw>60?60:yaw;
     VoxelCameraShot shot={0,0,1,0,frames,0,0};
@@ -6148,6 +6275,9 @@ void CtrVoxel_ScriptReturn(unsigned frames)
     sDirector.returnFrames=frames<1?1:frames>3600?3600:frames;
     VoxelDirector_Release(&sDirector,&sCamera);
     sScriptCamera.returning=true;
+    CtrVoxel_ScriptFocusReset(frames);
+    VoxelLens_Set(&sCinematicLens.roll,0.0f,frames);
+    VoxelLens_Set(&sCinematicLens.dolly,0.0f,frames);
 }
 bool CtrVoxel_ScriptMoving(void) { return CtrSettings_Voxel() && CtrVoxel_IsAvailable() && sScriptCamera.active && VoxelDirector_Moving(&sDirector); }
 static void ScriptCameraTrack(void)
@@ -6162,8 +6292,40 @@ static void ScriptCameraTrack(void)
         sScriptCamera.smoothZ-sScriptCamera.z,sScriptCamera.smoothGround-sScriptCamera.ground);
 }
 bool CtrVoxel_CameraPlaying(void) { return sDirector.active; }
+
+/* Lens cues run alongside camera movement. A missing actor falls back to aim. */
+static void FocusStart(unsigned actor,bool active,unsigned frames)
+{
+    float dx=sCamera.x-sCamera.targetX,dy=sCamera.y-sCamera.targetY,dz=sCamera.z-sCamera.targetZ;
+    sCinematicLens.focusFromOffset=CtrVoxel_FocusDistance()-sqrtf(dx*dx+dy*dy+dz*dz);
+    sCinematicLens.focusActor=actor; sCinematicLens.focusActorActive=active;
+    sCinematicLens.focus.value=0.0f;
+    VoxelLens_Set(&sCinematicLens.focus,1.0f,frames>3600?3600:frames);
+}
+void CtrVoxel_ScriptFocus(unsigned actor,unsigned frames)
+{
+    if (sScriptCamera.active && !sScriptCamera.returning) FocusStart(actor,true,frames);
+}
+void CtrVoxel_ScriptFocusReset(unsigned frames) { FocusStart(0,false,frames); }
+void CtrVoxel_ScriptRoll(int degrees,unsigned frames)
+{
+    if (!sScriptCamera.active || sScriptCamera.returning) return;
+    VoxelLens_Set(&sCinematicLens.roll,(float)(degrees < -8 ? -8 : degrees > 8 ? 8 : degrees),frames>3600?3600:frames);
+}
+void CtrVoxel_ScriptDolly(bool enabled,unsigned frames)
+{
+    if (!sScriptCamera.active || sScriptCamera.returning) return;
+    if (enabled && sCinematicLens.dolly.value == 0.0f)
+    {
+        float dx=sCamera.x-sCamera.targetX,dy=sCamera.y-sCamera.targetY,dz=sCamera.z-sCamera.targetZ;
+        sCinematicLens.referenceDepth=sqrtf(dx*dx+dy*dy+dz*dz);
+        sCinematicLens.referenceFov=sCamera.fov;
+    }
+    VoxelLens_Set(&sCinematicLens.dolly,enabled?1.0f:0.0f,frames>3600?3600:frames);
+}
 void CtrVoxel_CancelCamera(void)
 {
+    memset(&sCinematicLens, 0, sizeof(sCinematicLens));
     if (sDirector.active) sCamera = sFollowCamera;
     VoxelDirector_Cancel(&sDirector);
     sScriptCamera.active=false;
@@ -6203,6 +6365,17 @@ bool CtrVoxel_Update(void)
     VoxelWorld_BeginBatch();
     VoxelWorld_BuildInstances();
     sStats.instances = VoxelWorld_InstanceCount();
+#if CTR_VOXEL_LIGHTING
+    sDroughtBlend = VoxelWeather_Approach(sDroughtBlend, VoxelWorld_DroughtAmount(), 1.0f / 36.0f);
+    if (sDroughtBlend > 0.001f)
+    {
+        /* Slow, shared motion: the same leak in both eyes for this frame. */
+        float t = (float)sFrame;
+        sFilmBurnX = 266.0f + 28.0f * sinf(t * 0.0026f);
+        sFilmBurnY = 185.0f + 15.0f * sinf(t * 0.0034f + 0.4f);
+        sFilmBurnPulse = 0.80f + 0.15f * sinf(t * 0.006f) + 0.05f * sinf(t * 0.016f + 1.2f);
+    }
+#endif
     ReadAhead();
     inst = VoxelWorld_Instance(0);
     if (inst == NULL)
@@ -6339,9 +6512,19 @@ bool CtrVoxel_Update(void)
         VoxelDirector_Step(&sDirector, &sFollowCamera, &sCamera);
         if (!sDirector.active) sScriptCamera.active=false;
     }
+    VoxelLens_Step(&sCinematicLens.roll);
+    VoxelLens_Step(&sCinematicLens.focus);
+    VoxelLens_Step(&sCinematicLens.dolly);
     /* The swoop to or from the 2D field, on top of the player's pose. */
     if (!sBattle.on)
         VoxelCamera_Swoop(&sCamera, sSwoop);
+    if (sCinematicLens.dolly.value > 0.0f && sCinematicLens.referenceDepth > 0.0f)
+    {
+        float dx=sCamera.x-sCamera.targetX, dy=sCamera.y-sCamera.targetY, dz=sCamera.z-sCamera.targetZ;
+        float depth=sqrtf(dx*dx+dy*dy+dz*dz);
+        float fov=VoxelLens_DollyFov(sCinematicLens.referenceFov,sCinematicLens.referenceDepth,depth);
+        sCamera.fov += (fov-sCamera.fov)*sCinematicLens.dolly.value;
+    }
     /* Keep field dialogue and directed shots at a modest, stable depth. */
     StereoConstrainOverlay((sDirector.active || sStereoDialogue) && !sBattle.on && sSwoop <= 0.0f);
     if (sBattle.on)
@@ -6377,7 +6560,39 @@ bool CtrVoxel_Update(void)
         TrackMotion(smoothX, smoothZ, cut);
     }
 #if CTR_VOXEL_LIGHTING
+    /* Weather geometry and fog heights are prepared once for both eyes.
+     * Use the player's ground, not the cinematic camera's changing target. */
+    double weatherTime = (double)started / SYSCLOCK_ARM11;
+    const VoxelFogProfile *heightProfile = !inst->indoor && !sBattle.on
+        ? VoxelWeather_FogProfile(inst->mapGroup, inst->mapNum, VoxelWorld_Underground(),
+                                  VoxelWorld_Weather() == VOXEL_WEATHER_FOG) : NULL;
+    float fogGround = heightProfile && (heightProfile->followSeconds[0] > 0.0f
+                                        || heightProfile->followSeconds[1] > 0.0f)
+                    ? VoxelEntities_PlayerGround() : 0.0f;
+    VoxelWeather_UpdateFogHeight(&sFogHeight, heightProfile, inst->mapGroup, inst->mapNum,
+                                 fogGround, weatherTime);
+    sWeatherSeconds = fmod(weatherTime, 86400.0);
+    /* The breeze is computed once, so both stereo eyes sample the same
+     * world-space motion. Underwater retains its own existing caustics. */
+    if (!inst->indoor && VoxelWorld_Weather() != VOXEL_WEATHER_UNDERWATER)
+        sDappleBreeze = VoxelDapple_Breeze(sWeatherSeconds);
+    if (!inst->indoor && !sBattle.on && CtrGame_IsOutdoor()
+        && VoxelWorld_Weather() != VOXEL_WEATHER_UNDERWATER)
+    {
+        bool anchor = !sDappleSun.active || cut || sDappleSun.targetDx != VOXEL_SUN_DX
+                    || sDappleSun.targetDz != VOXEL_SUN_DZ;
+        float ground = anchor ? VoxelEntities_PlayerGround() : 0.0f;
+        VoxelDapple_SunStep(&sDappleSun, VOXEL_SUN_DX, VOXEL_SUN_DZ,
+                            smoothX + 0.5f + sDappleAnchorX, ground,
+                            smoothZ + 0.5f + sDappleAnchorZ, weatherTime, cut);
+    }
+    else
+        sDappleSun.active = false;
     PrepareShafts();
+    if (VoxelWorld_Weather() == VOXEL_WEATHER_ASH)
+        PrepareAshContacts();
+    else
+        PrepareRainImpacts();
 #endif
     NotePart(PART_PLACE, &partStart);
     /* Heading off the current map into the one beside it (see
@@ -6929,6 +7144,8 @@ typedef struct
     float hazeStart, hazeRamp;   /* x the eye-to-player distance, see SetGrade */
 } VoxelLight;
 
+static void TerrainTexEnv(const VoxelLight *dapples);
+
 #if CTR_VOXEL_LIGHTING
 static VoxelLight LightMix(const VoxelLight *a, const VoxelLight *b, float t)
 {
@@ -6955,24 +7172,42 @@ static VoxelLight LightMix(const VoxelLight *a, const VoxelLight *b, float t)
  * The game's fog, as light. Outdoors a pale veil that closes in from much
  * nearer than the clear-day haze. Under the ground there is no sun to break
  * into dapples: the light goes cold and dim, and the distance sinks into a
- * blue-black instead of whitening, so the far end of a tunnel is lost in the
- * dark (the fog's drifting banks, FogSheets, stay pale in front of it). Both
- * come in with the fog's own blend, so a fog that fades in or out takes the
- * light with it.
+ * blue-black instead of whitening. A map can instead supply its own fog
+ * palette and distance falloff. Both come in with the fog's own blend, so a
+ * fog that fades in or out takes the light with it.
  */
 static VoxelLight FogLight(const VoxelLight *clear, bool cave)
 {
     VoxelLight fog = *clear;
+    const VoxelMapInstance *instance = VoxelWorld_Instance(0);
+    const VoxelFogProfile *profile = instance
+        ? VoxelWeather_FogProfile(instance->mapGroup, instance->mapNum, cave, true) : NULL;
 
-    if (cave)
+    if (profile)
+    {
+        for (int c = 0; c < 3; ++c)
+        {
+            fog.sun[c] = profile->sun[c];
+            fog.shade[c] = profile->shade[c];
+            fog.hazeRgb[c] = profile->hazeRgb[c];
+        }
+        fog.haze = profile->haze;
+        fog.hazeStart = profile->hazeStart;
+        fog.hazeRamp = profile->hazeRamp;
+        fog.dappleLow = fog.dappleHigh = 1.0f;
+        fog.rays = 0.0f;
+        fog.bloom = cave ? 0.0f : 0.10f;
+        fog.motes = 0.0f;
+    }
+    else if (cave)
     {
         fog.sun[0] = 0.76f; fog.sun[1] = 0.80f; fog.sun[2] = 0.88f;
         fog.shade[0] = 0.58f; fog.shade[1] = 0.64f; fog.shade[2] = 0.78f;
         fog.haze = 0.86f;
-        fog.dappleLow = fog.dappleHigh = 1.0f;
         fog.hazeRgb[0] = 0.10f; fog.hazeRgb[1] = 0.12f; fog.hazeRgb[2] = 0.17f;
         fog.hazeStart = 0.86f;
         fog.hazeRamp = 0.55f;
+        fog.dappleLow = fog.dappleHigh = 1.0f;
         fog.rays = 0.0f;
         fog.bloom = 0.0f;
         fog.motes = 0.0f;
@@ -7006,57 +7241,58 @@ static VoxelLight BaseLightFor(bool indoor)
 #if CTR_VOXEL_LIGHTING
     if (!indoor)
     {
-        switch (VoxelWorld_Weather())
+        VoxelWeatherClass weather = VoxelWorld_Weather();
+        switch (weather)
         {
         case VOXEL_WEATHER_SUN:
             light.sun[0] = 1.04f; light.sun[1] = 1.01f; light.sun[2] = 0.93f;
             light.haze = 0.12f;
-            light.dappleLow = 0.94f; light.dappleHigh = 1.07f;
-            light.rays = 0.14f;
-            light.bloom = 0.10f;
+            light.dappleLow = 0.92f; light.dappleHigh = 1.10f;
+            light.rays = 0.15f;
+            light.bloom = 0.11f;
             light.motes = 1.00f;
             break;
         case VOXEL_WEATHER_RAIN:
-            /* Overcast: no sun to break into patches, rays or glinting dust. */
-            light.sun[0] = 0.81f; light.sun[1] = 0.88f; light.sun[2] = 0.98f;
-            light.shade[0] = 0.82f; light.shade[1] = 0.89f; light.shade[2] = 1.00f;
-            light.haze = 0.30f;
-            light.dappleLow = light.dappleHigh = 1.0f;
-            light.rays = 0.0f;
-            light.bloom = 0.08f;
-            light.motes = 0.0f;
-            /* The air grey with rain: the distance goes sooner, colder. */
-            light.hazeRgb[0] = 0.62f; light.hazeRgb[1] = 0.68f; light.hazeRgb[2] = 0.76f;
-            light.haze = 0.30f + 0.18f * VoxelWorld_WeatherAmount();
-            light.hazeStart = 0.85f;
-            {
-                /* A bolt: the world lit cold white for a moment. */
-                float bolt = VoxelWorld_Lightning();
-
-                for (int c = 0; c < 3; ++c)
-                {
-                    light.sun[c] += (1.55f - light.sun[c]) * bolt;
-                    light.shade[c] += (1.45f - light.shade[c]) * bolt;
-                    light.hazeRgb[c] += (0.92f - light.hazeRgb[c]) * bolt;
-                }
-                light.bloom += 0.30f * bolt;
-            }
+        {
+            /* More neutral, dimmer storm light and a grey distance. Blend it
+             * with the game's rain amount so the change does not snap on. */
+            float amount = VoxelWorld_WeatherAmount();
+            float downpour = VoxelWeather_DownpourStrength(amount);
+            VoxelLight rain = light;
+            rain.sun[0] = 0.73f - 0.11f * downpour;
+            rain.sun[1] = 0.76f - 0.09f * downpour;
+            rain.sun[2] = 0.78f - 0.06f * downpour;
+            rain.shade[0] = 0.68f - 0.09f * downpour;
+            rain.shade[1] = 0.71f - 0.07f * downpour;
+            rain.shade[2] = 0.74f - 0.05f * downpour;
+            rain.hazeRgb[0] = 0.44f - 0.10f * downpour;
+            rain.hazeRgb[1] = 0.47f - 0.08f * downpour;
+            rain.hazeRgb[2] = 0.49f - 0.04f * downpour;
+            rain.haze = 0.45f + 0.15f * amount + 0.16f * downpour;
+            rain.hazeStart = 0.70f - 0.12f * downpour;
+            rain.hazeRamp = 0.85f;
+            rain.dappleLow = rain.dappleHigh = 1.0f;
+            rain.rays = 0.0f;
+            rain.bloom = 0.04f;
+            rain.motes = 0.0f;
+            light = LightMix(&light, &rain, VoxelRain_Strength(amount));
             break;
+        }
         case VOXEL_WEATHER_SAND:
         {
             /* A sandstorm: the sun a warm smudge, the shadows filled with
              * the dust's own glow, and the distance gone into ochre. */
             VoxelLight sand = light;
 
-            sand.sun[0] = 1.04f; sand.sun[1] = 0.93f; sand.sun[2] = 0.76f;
-            sand.shade[0] = 0.96f; sand.shade[1] = 0.86f; sand.shade[2] = 0.72f;
-            sand.haze = 0.72f;
-            sand.hazeRgb[0] = 0.86f; sand.hazeRgb[1] = 0.70f; sand.hazeRgb[2] = 0.48f;
-            sand.hazeStart = 0.55f;
+            sand.sun[0] = 0.95f; sand.sun[1] = 0.85f; sand.sun[2] = 0.68f;
+            sand.shade[0] = 0.84f; sand.shade[1] = 0.73f; sand.shade[2] = 0.57f;
+            sand.haze = 0.80f;
+            sand.hazeRgb[0] = 0.78f; sand.hazeRgb[1] = 0.58f; sand.hazeRgb[2] = 0.36f;
+            sand.hazeStart = 0.52f;
             sand.hazeRamp = 0.95f;
             sand.dappleLow = sand.dappleHigh = 1.0f;
             sand.rays = 0.0f;
-            sand.bloom = 0.16f;
+            sand.bloom = 0.11f;
             sand.motes = 0.0f;
             light = LightMix(&light, &sand, VoxelWorld_WeatherAmount());
             break;
@@ -7067,15 +7303,15 @@ static VoxelLight BaseLightFor(bool indoor)
              * to cast dapples, the far slopes lost in ash. */
             VoxelLight ash = light;
 
-            ash.sun[0] = 0.90f; ash.sun[1] = 0.87f; ash.sun[2] = 0.84f;
-            ash.shade[0] = 0.80f; ash.shade[1] = 0.80f; ash.shade[2] = 0.83f;
-            ash.haze = 0.50f;
-            ash.hazeRgb[0] = 0.66f; ash.hazeRgb[1] = 0.63f; ash.hazeRgb[2] = 0.61f;
-            ash.hazeStart = 0.75f;
-            ash.hazeRamp = 0.90f;
-            ash.dappleLow = 0.96f; ash.dappleHigh = 1.01f;
+            ash.sun[0] = 0.74f; ash.sun[1] = 0.72f; ash.sun[2] = 0.70f;
+            ash.shade[0] = 0.67f; ash.shade[1] = 0.66f; ash.shade[2] = 0.65f;
+            ash.haze = 0.76f;
+            ash.hazeRgb[0] = 0.52f; ash.hazeRgb[1] = 0.50f; ash.hazeRgb[2] = 0.48f;
+            ash.hazeStart = 0.58f;
+            ash.hazeRamp = 0.85f;
+            ash.dappleLow = 0.98f; ash.dappleHigh = 1.00f;
             ash.rays = 0.0f;
-            ash.bloom = 0.10f;
+            ash.bloom = 0.07f;
             ash.motes = 0.0f;
             light = LightMix(&light, &ash, VoxelWorld_WeatherAmount());
             break;
@@ -7083,6 +7319,21 @@ static VoxelLight BaseLightFor(bool indoor)
         case VOXEL_WEATHER_FOG:
             light = FogLight(&light, VoxelWorld_Underground());
             break;
+        case VOXEL_WEATHER_UNDERWATER:
+        {
+            /* Cool water, animated filtered patches, and blue depth haze.
+             * The game's fog blend still controls the transition. */
+            VoxelLight water = light;
+            water.sun[0] = 0.74f; water.sun[1] = 0.96f; water.sun[2] = 1.05f;
+            water.shade[0] = 0.58f; water.shade[1] = 0.80f; water.shade[2] = 0.94f;
+            water.haze = 0.62f;
+            water.hazeRgb[0] = 0.24f; water.hazeRgb[1] = 0.55f; water.hazeRgb[2] = 0.66f;
+            water.hazeStart = 0.70f; water.hazeRamp = 0.90f;
+            water.dappleLow = 0.86f; water.dappleHigh = 1.22f;
+            water.rays = 0.0f; water.bloom = 0.06f; water.motes = 0.0f;
+            light = LightMix(&light, &water, VoxelWorld_WeatherAmount());
+            break;
+        }
         case VOXEL_WEATHER_PARTICLES:
             /* The weather's own snow fills the air instead. */
             light.sun[0] = 0.93f; light.sun[1] = 0.92f; light.sun[2] = 0.88f;
@@ -7102,6 +7353,46 @@ static VoxelLight BaseLightFor(bool indoor)
             break;
         default:
             break;
+        }
+        /* In the woods, let the canopy's moving light and dust read against
+         * the shade. Storms and other special weather keep their own grade. */
+        const VoxelMapInstance *instance = VoxelWorld_Instance(0);
+        const VoxelShaftProfile *shaftProfile = instance
+            ? VoxelShaft_Profile(instance->mapGroup, instance->mapNum) : NULL;
+        if (shaftProfile && shaftProfile->forest
+            && (weather == VOXEL_WEATHER_CLEAR || weather == VOXEL_WEATHER_SUN || weather == VOXEL_WEATHER_SHADE))
+        {
+            light.dappleLow = 0.89f;
+            light.dappleHigh = 1.11f;
+            light.motes = fmaxf(light.motes, 0.60f);
+        }
+        if (sDroughtBlend > 0.0f)
+        {
+            /* The crisis's heat is golden and dry, distinct from a normal
+             * sunny day. Blend even while the next weather arrives so the
+             * drought does not disappear in one frame. */
+            VoxelLight drought = light;
+            drought.sun[0] = 1.32f; drought.sun[1] = 1.01f; drought.sun[2] = 0.62f;
+            drought.shade[0] = 1.10f; drought.shade[1] = 0.83f; drought.shade[2] = 0.50f;
+            drought.hazeRgb[0] = 0.94f; drought.hazeRgb[1] = 0.56f; drought.hazeRgb[2] = 0.24f;
+            drought.haze = 0.62f;
+            drought.hazeStart = 0.60f;
+            drought.hazeRamp = 1.00f;
+            drought.dappleLow = 0.98f; drought.dappleHigh = 1.00f;
+            drought.rays = 0.18f; drought.bloom = 0.25f; drought.motes = 0.22f;
+            light = LightMix(&light, &drought, sDroughtBlend);
+        }
+        if (weather == VOXEL_WEATHER_RAIN)
+        {
+            /* Lightning wins over the residual heat as the storm returns. */
+            float bolt = VoxelWorld_Lightning();
+            for (int c = 0; c < 3; ++c)
+            {
+                light.sun[c] += (1.55f - light.sun[c]) * bolt;
+                light.shade[c] += (1.45f - light.shade[c]) * bolt;
+                light.hazeRgb[c] += (0.92f - light.hazeRgb[c]) * bolt;
+            }
+            light.bloom += 0.30f * bolt;
         }
         return light;
     }
@@ -7138,18 +7429,46 @@ static VoxelLight LightFor(bool indoor)
     {
         const CtrDayNightLight *cycle = CtrDayNight_Get();
         CtrDayNightBlend moon = CtrDayNight_Moonlight(cycle, 0.0f, cycle->rgb);
+        float clockRgb[3] = {cycle->rgb[0], cycle->rgb[1], cycle->rgb[2]};
+#if CTR_VOXEL_LIGHTING
+        bool outdoor = CtrGame_IsOutdoor();
+        float visibility = 0.0f;
+        if (outdoor)
+        {
+            VoxelWeatherClass weather = VoxelWorld_Weather();
+            float obscured = 0.0f;
+            if (weather == VOXEL_WEATHER_RAIN)
+                obscured = VoxelRain_Strength(VoxelWorld_WeatherAmount());
+            else if (weather == VOXEL_WEATHER_SAND || weather == VOXEL_WEATHER_ASH)
+                obscured = VoxelWorld_WeatherAmount();
+            else if (weather == VOXEL_WEATHER_FOG)
+                obscured = VoxelWorld_FogDensity();
+            else if (weather == VOXEL_WEATHER_PARTICLES || weather == VOXEL_WEATHER_UNDERWATER)
+                obscured = 1.0f;
+            visibility = (1.0f - VoxelSunlight_Unit(obscured))
+                       * (1.0f - VoxelSunlight_Unit(sDroughtBlend));
+            VoxelSunlight_SoftenEvening(clockRgb, cycle->daylight, visibility);
+        }
+#endif
 
         for (unsigned channel = 0; channel < 3; ++channel)
         {
-            light.sun[channel] *= cycle->rgb[channel] * (1.0f - moon.amount);
-            light.shade[channel] *= cycle->rgb[channel] * (1.0f - moon.amount);
-            light.hazeRgb[channel] *= cycle->rgb[channel];
+            light.sun[channel] *= clockRgb[channel] * (1.0f - moon.amount);
+            light.shade[channel] *= clockRgb[channel] * (1.0f - moon.amount);
+            light.hazeRgb[channel] *= clockRgb[channel];
             light.hazeRgb[channel] += (moon.rgb[channel] - light.hazeRgb[channel]) * moon.amount;
         }
         light.rays *= cycle->daylight;
         light.motes *= cycle->daylight;
         light.dappleLow = 1.0f + (light.dappleLow - 1.0f) * cycle->daylight;
         light.dappleHigh = 1.0f + (light.dappleHigh - 1.0f) * cycle->daylight;
+#if CTR_VOXEL_LIGHTING
+        if (outdoor)
+        {
+            VoxelSunlight_Accent(light.sun, light.shade, &light.dappleLow, &light.dappleHigh,
+                                 &light.bloom, cycle->rgb, cycle->daylight, visibility);
+        }
+#endif
     }
     return light;
 }
@@ -7175,115 +7494,181 @@ static void SetGrade(const VoxelLight *light)
 
 /*
  * Sun dapples: soft patches of light and shade, as under broken cloud or a
- * canopy, drifting slowly the way the shadows fall. One small tileable
- * texture made at start-up, laid over the world from above along the sun
+ * canopy, drifting slowly the way the shadows fall. Small tileable
+ * textures made at start-up, laid over the world from above along the sun
  * (texcoord1, see voxel.v.pica) and multiplied in by the texture environment:
  * one more texture read per world pixel, and no vertex, pass or rebuild. The
  * baked shadows are untouched; the dapples only scale the light on them.
  * Sprites take them too, and the sun rays are drawn from the same pattern.
  */
 #define VOXEL_DAPPLE_DIM 128
-#define VOXEL_DAPPLE_PERIOD 24.0f  /* tiles along the pattern before it repeats */
+#define VOXEL_DAPPLE_MIN_FREE (128u * 1024u + VOXEL_DAPPLE_DIM * VOXEL_DAPPLE_DIM)
+#define VOXEL_DAPPLE_PERIOD 32.0f  /* broad cloud patches on open ground */
 #define VOXEL_DAPPLE_STRETCH 0.70f /* across it: patches lie along the sun */
 #define VOXEL_DAPPLE_DRIFT 0.25f   /* tiles per second */
 
 
 #if CTR_VOXEL_LIGHTING
-static float sDappleDrift; /* this frame's, in tiles along the pattern */
+static float sDappleDrift, sDappleDriftV; /* this frame's drift in tiles */
 /* The pattern's axes for this frame's sun, worked out once a frame
  * (DappleFrame): DappleUniforms only adds a draw's own offset. */
 static float sDappleC, sDappleS, sDappleSu, sDappleSv, sDappleU[3], sDappleV[3];
 
-static float DappleLattice(int x, int y, int period, uint32_t seed)
-{
-    uint32_t h = (uint32_t)(x % period) * 374761393u + (uint32_t)(y % period) * 668265263u
-               + seed * 2246822519u;
-
-    h = (h ^ (h >> 13)) * 1274126177u;
-    h ^= h >> 16;
-    return (float)(h & 0xFFFFu) / 65535.0f;
-}
-
-static float Quintic(float t)
-{
-    return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
-}
-
-/* Value noise that repeats every `period` lattice cells. */
-static float DappleNoise(float u, float v, int period, uint32_t seed)
-{
-    int x = (int)u, y = (int)v;
-    float fx = Quintic(u - (float)x), fy = Quintic(v - (float)y);
-    float a = DappleLattice(x, y, period, seed), b = DappleLattice(x + 1, y, period, seed);
-    float c = DappleLattice(x, y + 1, period, seed), d = DappleLattice(x + 1, y + 1, period, seed);
-    float top = a + (b - a) * fx, bottom = c + (d - c) * fx;
-
-    return top + (bottom - top) * fy;
-}
-
 /*
- * Three octaves of tileable noise, then a soft threshold: broad patches with
- * ragged, blurred edges, a little more light than shade. L8, filtered and
- * repeating. Not fatal: without it the world is drawn as before.
+ * Both patterns are baked into L8 textures. Only one is sampled on a draw;
+ * if the optional forest texture cannot be allocated, use the open one.
  */
+static bool MakeDappleTexture(C3D_Tex *texture, bool forest)
+{
+    if (!C3D_TexInit(texture, VOXEL_DAPPLE_DIM, VOXEL_DAPPLE_DIM, GPU_L8))
+        return false;
+    uint8_t *texels = texture->data;
+    for (unsigned y = 0; y < VOXEL_DAPPLE_DIM; ++y)
+        for (unsigned x = 0; x < VOXEL_DAPPLE_DIM; ++x)
+            texels[CtrVideo_Texel(x, y, VOXEL_DAPPLE_DIM)] =
+                VoxelDapple_Texel(x, y, VOXEL_DAPPLE_DIM, forest);
+    C3D_TexSetFilter(texture, GPU_LINEAR, GPU_LINEAR);
+    C3D_TexSetWrap(texture, GPU_REPEAT, GPU_REPEAT);
+    C3D_TexFlush(texture);
+    return true;
+}
+
 static void MakeDapple(void)
 {
-    static const struct
-    {
-        int period;
-        float weight;
-    } octaves[] = {{3, 1.0f}, {6, 0.5f}, {12, 0.2f}};
-    uint8_t *texels;
-
-    if (!C3D_TexInit(&sDappleTex, VOXEL_DAPPLE_DIM, VOXEL_DAPPLE_DIM, GPU_L8))
+    if (!MakeDappleTexture(&sDappleTex, false))
     {
         CtrLog_Write(CTR_LOG_ERROR, "VOXEL: no linear memory for the sun dapples");
         return;
     }
-    texels = sDappleTex.data;
+    sHaveDapple = true;
+}
+
+static void MakeForestDapple(void)
+{
+    if (!sHaveDapple)
+        return;
+    if (linearSpaceFree() < VOXEL_DAPPLE_MIN_FREE)
+    {
+        CtrLog_Write(CTR_LOG_VIDEO, "VOXEL: preserving linear memory, using open sunlight pattern in the woods");
+        return;
+    }
+    if (!MakeDappleTexture(&sForestDappleTex, true))
+    {
+        CtrLog_Write(CTR_LOG_VIDEO, "VOXEL: using open sunlight pattern in the woods (low memory)");
+        return;
+    }
+    sHaveForestDapple = true;
+}
+
+/* A second, optional pattern uses the same texture unit and shading pass as
+ * the land dapples. No extra draw or full-screen surface is needed. */
+static void MakeCaustic(void)
+{
+    const size_t pixels = VOXEL_DAPPLE_DIM * VOXEL_DAPPLE_DIM;
+    if (!sHaveDapple)
+        return;
+    uint8_t *work = malloc(pixels * 2);
+    if (!work)
+        return;
+    if (!C3D_TexInit(&sCausticTex, VOXEL_DAPPLE_DIM, VOXEL_DAPPLE_DIM, GPU_L8))
+    {
+        free(work);
+        return;
+    }
+    uint8_t *texels = sCausticTex.data;
     for (unsigned y = 0; y < VOXEL_DAPPLE_DIM; ++y)
         for (unsigned x = 0; x < VOXEL_DAPPLE_DIM; ++x)
-        {
-            float n = 0.0f, total = 0.0f, t;
+            work[y * VOXEL_DAPPLE_DIM + x] = VoxelUnderwater_Caustic(x, y, VOXEL_DAPPLE_DIM);
+    VoxelUnderwater_Soften(work, work + pixels, VOXEL_DAPPLE_DIM);
+    VoxelUnderwater_RestoreContrast(work, VOXEL_DAPPLE_DIM);
+    for (unsigned y = 0; y < VOXEL_DAPPLE_DIM; ++y)
+        for (unsigned x = 0; x < VOXEL_DAPPLE_DIM; ++x)
+            texels[CtrVideo_Texel(x, y, VOXEL_DAPPLE_DIM)] = work[y * VOXEL_DAPPLE_DIM + x];
+    free(work);
+    C3D_TexSetFilter(&sCausticTex, GPU_LINEAR, GPU_LINEAR);
+    C3D_TexSetWrap(&sCausticTex, GPU_REPEAT, GPU_REPEAT);
+    C3D_TexFlush(&sCausticTex);
+    sHaveCaustic = true;
+}
 
-            for (unsigned o = 0; o < sizeof(octaves) / sizeof(octaves[0]); ++o)
-            {
-                float scale = (float)octaves[o].period / VOXEL_DAPPLE_DIM;
-
-                n += octaves[o].weight * DappleNoise((float)x * scale, (float)y * scale,
-                                                     octaves[o].period, o + 1);
-                total += octaves[o].weight;
-            }
-            t = (n / total - 0.40f) / 0.20f;
-            t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+/* Low-contrast moving grain for the compositor, optional on tight memory. */
+static void MakeWaterNoise(void)
+{
+    if (!C3D_TexInit(&sWaterNoiseTex, VOXEL_DAPPLE_DIM, VOXEL_DAPPLE_DIM, GPU_A8))
+        return;
+    uint8_t *texels = sWaterNoiseTex.data;
+    for (unsigned y = 0; y < VOXEL_DAPPLE_DIM; ++y)
+        for (unsigned x = 0; x < VOXEL_DAPPLE_DIM; ++x)
             texels[CtrVideo_Texel(x, y, VOXEL_DAPPLE_DIM)] =
-                (uint8_t)(t * t * (3.0f - 2.0f * t) * 255.0f + 0.5f);
-        }
-    C3D_TexSetFilter(&sDappleTex, GPU_LINEAR, GPU_LINEAR);
-    C3D_TexSetWrap(&sDappleTex, GPU_REPEAT, GPU_REPEAT);
-    C3D_TexFlush(&sDappleTex);
-    sHaveDapple = true;
+                VoxelUnderwater_Noise(x, y, VOXEL_DAPPLE_DIM);
+    C3D_TexSetFilter(&sWaterNoiseTex, GPU_LINEAR, GPU_LINEAR);
+    C3D_TexSetWrap(&sWaterNoiseTex, GPU_REPEAT, GPU_REPEAT);
+    C3D_TexFlush(&sWaterNoiseTex);
+    sHaveWaterNoise = true;
 }
 
 static void DappleFrame(void)
 {
-    double seconds = (double)svcGetSystemTick() / SYSCLOCK_ARM11;
-    float len = sqrtf(VOXEL_SUN_DX * VOXEL_SUN_DX + VOXEL_SUN_DZ * VOXEL_SUN_DZ);
-    float c = VOXEL_SUN_DX / len, s = VOXEL_SUN_DZ / len;
-    float su = 1.0f / VOXEL_DAPPLE_PERIOD;
-    float sv = 1.0f / (VOXEL_DAPPLE_PERIOD * VOXEL_DAPPLE_STRETCH);
+    /* The filtered underwater light, like the weather, shares one frame time
+     * across both eyes. A 24-hour wrap is an exact multiple of this pattern. */
+    double seconds = sWeatherSeconds;
+    VoxelWeatherClass weather = VoxelWorld_Weather();
+    bool easedSun = sDappleSun.active && weather != VOXEL_WEATHER_UNDERWATER;
+    float sunDx = easedSun ? sDappleSun.dx : VOXEL_SUN_DX;
+    float sunDz = easedSun ? sDappleSun.dz : VOXEL_SUN_DZ;
+    float len = sqrtf(sunDx * sunDx + sunDz * sunDz);
+    float c = sunDx / len, s = sunDz / len;
+    const VoxelMapInstance *instance = VoxelWorld_Instance(0);
+    const VoxelShaftProfile *profile = instance
+        ? VoxelShaft_Profile(instance->mapGroup, instance->mapNum) : NULL;
+    bool waterWeather = weather == VOXEL_WEATHER_UNDERWATER;
+    bool underwater = waterWeather && sHaveCaustic;
+    /* Keep the woods' coordinates during a weather fade so the pattern does
+     * not switch abruptly as rain starts. The light grade controls strength. */
+    bool forest = !waterWeather && profile && profile->forest;
+    float period = underwater ? 9.0f : waterWeather ? 24.0f : forest ? 18.0f : VOXEL_DAPPLE_PERIOD;
+    float su = 1.0f / period;
+    float sv = 1.0f / (period * (underwater ? 1.0f : VOXEL_DAPPLE_STRETCH));
 
-    sDappleDrift = (float)fmod(seconds * VOXEL_DAPPLE_DRIFT, VOXEL_DAPPLE_PERIOD);
+    if (waterWeather)
+    {
+        /* Preserve the underwater animation and its low-memory fallback. */
+        sDappleDrift = (float)fmod(seconds * (underwater ? 0.35f : VOXEL_DAPPLE_DRIFT), period);
+        sDappleDriftV = underwater ? (float)fmod(seconds * 0.10f, period) : 0.0f;
+    }
+    else
+    {
+        float amount = forest ? 1.25f : 1.0f;
+        double along = seconds * (forest ? 0.30 : VOXEL_DAPPLE_DRIFT) + amount * sDappleBreeze.along;
+        /* The cross-axis texture period is shorter because the pattern is
+         * stretched. Wrap by that period, not the along-axis period, or the
+         * texture jumps on every wrap. 0.049 tiles/s also completes a whole
+         * number of both route and forest repeats in a 24-hour cycle. */
+        double across = seconds * 0.049 + amount * sDappleBreeze.across;
+        float acrossPeriod = period * VOXEL_DAPPLE_STRETCH;
+        sDappleDrift = (float)fmod(along, period);
+        sDappleDriftV = (float)fmod(across, acrossPeriod);
+    }
     sDappleC = c;
     sDappleS = s;
     sDappleSu = su;
     sDappleSv = sv;
     sDappleU[0] = c * su;
-    sDappleU[1] = (c * VOXEL_SUN_DX + s * VOXEL_SUN_DZ) * su;
+    sDappleU[1] = (c * sunDx + s * sunDz) * su;
     sDappleU[2] = s * su;
     sDappleV[0] = -s * sv;
-    sDappleV[1] = (c * VOXEL_SUN_DZ - s * VOXEL_SUN_DX) * sv;
+    sDappleV[1] = (c * sunDz - s * sunDx) * sv;
     sDappleV[2] = c * sv;
+}
+
+/* Choose a single texture for this map; no extra world draw or pixel read. */
+static C3D_Tex *DappleTexture(const VoxelMapInstance *instance, VoxelWeatherClass weather)
+{
+    if (weather == VOXEL_WEATHER_UNDERWATER)
+        return sHaveCaustic ? &sCausticTex : &sDappleTex;
+    const VoxelShaftProfile *profile = instance
+        ? VoxelShaft_Profile(instance->mapGroup, instance->mapNum) : NULL;
+    return profile && profile->forest && sHaveForestDapple ? &sForestDappleTex : &sDappleTex;
 }
 
 /*
@@ -7306,7 +7691,7 @@ static void ReleaseDappleUnit(void)
     uint32_t *flags = (uint32_t *)(void *)(__C3D_Context + C3DI_CONTEXT_FLAGS);
     C3D_Tex **bound = (C3D_Tex **)(void *)(__C3D_Context + C3DI_CONTEXT_TEX);
 
-    if (bound[1] != &sDappleTex)
+    if (bound[1] != &sDappleTex && bound[1] != &sForestDappleTex && bound[1] != &sCausticTex)
     {
         if (!warned)
             CtrLog_Write(CTR_LOG_ERROR, "VOXEL: unknown citro3d layout, texture unit 1 left on");
@@ -7472,6 +7857,7 @@ static void DrawRays(const VoxelLight *light, const VoxelLight *unlit)
 
 static void MakeMotes(void)
 {
+    sMotesBuilt = false;
     sMotes = linearAlloc(VOXEL_MOTES * VOXEL_MOTE_VERTICES * sizeof(VoxelGpuVertex));
     if (sMotes == NULL)
         CtrLog_Write(CTR_LOG_ERROR, "VOXEL: no linear memory for the sunlit dust");
@@ -7501,11 +7887,266 @@ static void MoteVertex(VoxelGpuVertex *v, float x, float y, float z, float stren
     v->shade = (int16_t)(strength * VOXEL_SHADE_SCALE);
 }
 
+/* Ground weather uses the world's existing untextured vertex format. Rain and
+ * ash share one small buffer and one draw per eye, without a render target. */
+static void MakeGroundWeather(void)
+{
+    sGroundWeather = linearAlloc(VOXEL_RAIN_IMPACTS_MAX * VOXEL_RAIN_IMPACT_VERTICES * sizeof(*sGroundWeather));
+    if (!sGroundWeather)
+        CtrLog_Write(CTR_LOG_VIDEO, "VOXEL: no linear memory for ground weather");
+}
+
+static void GroundWeatherQuad(const float p[4][3], float alpha)
+{
+    static const unsigned order[6] = {0, 1, 2, 0, 2, 3};
+    for (unsigned i = 0; i < 6; ++i)
+    {
+        const float *q = p[order[i]];
+        MoteVertex(&sGroundWeather[sGroundWeatherVertices++], q[0], q[1], q[2], alpha);
+    }
+}
+
+/* A brief falling drop, then a small expanding ring and two bouncing flecks.
+ * Ground placement is conservative: skip structures, steep relief and
+ * unknown or blocked cells. Geometry is prepared once per frame, so neither
+ * eye can observe a different animation time. */
+static void PrepareRainImpacts(void)
+{
+    const VoxelMapInstance *current = VoxelWorld_Instance(0);
+    float dx, dz, len, rx, rz;
+    unsigned hits = 0;
+    double seconds;
+
+    sGroundWeatherVertices = 0;
+    if (!sGroundWeather || !sHaveWeatherProgram || !sStreaks || !current || current->indoor
+        || sBattle.on || VoxelWorld_Weather() != VOXEL_WEATHER_RAIN || VoxelWorld_WeatherAmount() <= 0.0f)
+        return;
+    dx = sCamera.x - sCamera.targetX;
+    dz = sCamera.z - sCamera.targetZ;
+    len = sqrtf(dx * dx + dz * dz);
+    if (len < 0.001f)
+        return;
+    rx = dz / len;
+    rz = -dx / len;
+    sGroundWeatherOriginX = (int)floorf(sCamera.targetX);
+    sGroundWeatherOriginZ = (int)floorf(sCamera.targetZ);
+    seconds = (double)svcGetSystemTick() / SYSCLOCK_ARM11;
+
+    for (int z = sGroundWeatherOriginZ - 7; z <= sGroundWeatherOriginZ + 7; ++z)
+        for (int x = sGroundWeatherOriginX - 9; x <= sGroundWeatherOriginX + 9; ++x)
+        {
+            VoxelRainImpact impact;
+            const VoxelMapInstance *inst;
+            const int16_t *cell;
+            VoxelVisualShape shape;
+            float wx, wz, px, py, pz;
+            int metatile;
+
+            if (hits >= VOXEL_RAIN_IMPACTS_MAX)
+                break;
+            if (!VoxelRain_Impact(x + sDappleAnchorX, z + sDappleAnchorZ, seconds, &impact))
+                continue;
+            inst = VoxelWorld_GetInstanceAt(x, z);
+            if (!inst || inst->indoor)
+                continue;
+            cell = VoxelRelief_Cell(inst, x, z);
+            if (cell && VoxelRelief_IsSlope(cell))
+                continue;
+            shape = VoxelWorld_ClassifyTile(x, z);
+            if (shape == VOXEL_SHAPE_WATER)
+            {
+                if (!VoxelWorld_IsVisibleReflectiveSurface(x, z))
+                    continue;
+            }
+            else if ((shape != VOXEL_SHAPE_FLAT && shape != VOXEL_SHAPE_DECAL)
+                     || VoxelWorld_GetCollision(x, z) != 0)
+                continue;
+            if (VoxelBuildings_CellAt(inst, x, z, NULL, NULL))
+                continue;
+            metatile = VoxelWorld_GetMetatileId(x, z);
+            if (VoxelWorld_UsesTreeSprites(inst))
+            {
+                int part = VoxelTree_Part(inst->secondaryTileset, metatile);
+                if (part >= 0 && part != VOXEL_TREE_GRASS)
+                    continue;
+            }
+            wx = (float)x + impact.x;
+            wz = (float)z + impact.z;
+            px = wx - (float)sGroundWeatherOriginX;
+            py = VoxelRelief_LiftAt(wx, wz) + 0.04f;
+            pz = wz + VoxelRelief_ShiftAt(wx, wz) - (float)sGroundWeatherOriginZ;
+            ++hits;
+            if (impact.phase < 0.22f)
+            {
+                float t = impact.phase / 0.22f;
+                float y = py + 0.70f * (1.0f - t), w = 0.025f;
+                float p[4][3] = {{px-rx*w, y+0.12f, pz-rz*w}, {px+rx*w, y+0.12f, pz+rz*w},
+                                 {px+rx*w, y, pz+rz*w}, {px-rx*w, y, pz-rz*w}};
+                GroundWeatherQuad(p, 0.75f);
+            }
+            else
+            {
+                static const float corners[4][2] = {{-1,-1}, {1,-1}, {1,1}, {-1,1}};
+                float t = (impact.phase - 0.22f) / 0.48f;
+                float outer = 0.07f + 0.17f * t;
+                float inner = fmaxf(0.0f, outer - 0.035f);
+                float alpha = 0.68f * (1.0f - t);
+
+                for (unsigned side = 0; side < 4; ++side)
+                {
+                    unsigned next = (side + 1) & 3u;
+                    float p[4][3] = {
+                        {px + corners[side][0]*outer, py, pz + corners[side][1]*outer},
+                        {px + corners[next][0]*outer, py, pz + corners[next][1]*outer},
+                        {px + corners[next][0]*inner, py, pz + corners[next][1]*inner},
+                        {px + corners[side][0]*inner, py, pz + corners[side][1]*inner},
+                    };
+                    GroundWeatherQuad(p, alpha);
+                }
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    float distance = (float)side * (0.05f + 0.15f * t);
+                    float fx = px + rx * distance, fz = pz + rz * distance;
+                    float y = py + 0.18f * 4.0f * t * (1.0f - t), w = 0.023f;
+                    float p[4][3] = {{fx-rx*w, y+0.07f, fz-rz*w}, {fx+rx*w, y+0.07f, fz+rz*w},
+                                     {fx+rx*w, y, fz+rz*w}, {fx-rx*w, y, fz-rz*w}};
+                    GroundWeatherQuad(p, alpha);
+                }
+            }
+        }
+    if (sGroundWeatherVertices)
+        GSPGPU_FlushDataCache(sGroundWeather, sGroundWeatherVertices * sizeof(*sGroundWeather));
+}
+
+static void DrawGroundWeather(const C3D_Mtx *view, const VoxelLight *unlit, const VoxelLight *light,
+                              float amount, bool ash)
+{
+    C3D_TexEnv *env;
+    float strength = ash ? fminf(amount, 1.0f) * 0.72f : VoxelRain_Strength(amount) * 0.72f;
+    unsigned alpha = (unsigned)(strength * 255.0f + 0.5f);
+    if (!sGroundWeatherVertices || !alpha)
+        return;
+    SetModelView(view, sGroundWeatherOriginX, sGroundWeatherOriginZ);
+    SetGrade(unlit);
+    env = C3D_GetTexEnv(0);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_RGB, GPU_CONSTANT, GPU_CONSTANT, GPU_CONSTANT);
+    C3D_TexEnvFunc(env, C3D_RGB, GPU_REPLACE);
+    C3D_TexEnvSrc(env, C3D_Alpha, GPU_PRIMARY_COLOR, GPU_CONSTANT, GPU_CONSTANT);
+    C3D_TexEnvOpAlpha(env, GPU_TEVOP_A_SRC_R, GPU_TEVOP_A_SRC_ALPHA, GPU_TEVOP_A_SRC_ALPHA);
+    C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
+    C3D_TexEnvScale(env, C3D_Alpha, GPU_TEVSCALE_2);
+    C3D_TexEnvColor(env, (alpha << 24) | (ash ? 0x00ABB2BCu : 0x00F4E8DEu));
+    C3D_TexEnvInit(C3D_GetTexEnv(1));
+    C3D_TexEnvInit(C3D_GetTexEnv(2));
+    FadeFor(false);
+    C3D_AlphaTest(false, GPU_ALWAYS, 0);
+    C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA,
+                   ash ? GPU_ONE_MINUS_SRC_ALPHA : GPU_ONE, GPU_ZERO, GPU_ONE);
+    BindVertices(sGroundWeather);
+    C3D_DrawArrays(GPU_TRIANGLES, 0, (int)sGroundWeatherVertices);
+    C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD,
+                   GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ZERO, GPU_ONE);
+    TerrainTexEnv(NULL);
+    SetGrade(light);
+}
+
 static void MakeShafts(void)
 {
     sShafts = linearAlloc(VOXEL_SHAFT_MAX * VOXEL_SHAFT_BUDGET * sizeof(*sShafts));
     if (sShafts == NULL)
         CtrLog_Write(CTR_LOG_ERROR, "VOXEL: no linear memory for authored light shafts");
+}
+
+/* Open sea gets a sparse, world-anchored lattice of refracted light. The
+ * ribbons and small glints reuse the authored-shaft buffer and are prepared
+ * once for both eyes. They are an approximation, not traced from a surface. */
+static void PrepareWaterShafts(const VoxelMapInstance *inst)
+{
+    static const float rows[] = {0.0f, 0.22f, 0.78f, 1.0f};
+    static const float fade[] = {0.0f, 0.9f, 0.8f, 0.0f};
+    static const unsigned corners[6][2] = {{0,0}, {1,0}, {1,1}, {0,0}, {1,1}, {0,1}};
+    const float spacing = 8.0f;
+    float amount = VoxelWorld_WeatherAmount();
+    float daylight = CtrDayNight_Get()->daylight;
+    float dx = sCamera.x - sCamera.targetX, dz = sCamera.z - sCamera.targetZ;
+    float len = sqrtf(dx * dx + dz * dz);
+    float seconds = (float)sWeatherSeconds;
+    unsigned active = 0;
+    if (!VoxelUnderwater_OpenSea(inst->mapGroup, inst->mapNum)
+        || amount <= 0.0f || daylight <= 0.01f || len < 0.001f)
+        return;
+    float rx = dz / len, rz = -dx / len;
+    int baseX = (int)floorf((sCamera.targetX + sDappleAnchorX) / spacing);
+    int baseZ = (int)floorf((sCamera.targetZ + sDappleAnchorZ) / spacing);
+    sShaftOriginX = (int)floorf(sCamera.targetX);
+    sShaftOriginZ = (int)floorf(sCamera.targetZ);
+    sShaftBrightness = daylight * amount;
+    sShaftUnderwater = true;
+
+    for (int iz = -2; iz <= 2 && active < VOXEL_SHAFT_MAX; ++iz)
+        for (int ix = -2; ix <= 2 && active < VOXEL_SHAFT_MAX; ++ix)
+        {
+            int cx = baseX + ix, cz = baseZ + iz;
+            uint32_t seed = VoxelRain_Mix((uint32_t)cx * 0x8da6b343u ^ (uint32_t)cz * 0xd8163841u);
+            float wx = cx * spacing + 1.2f + 5.6f * MoteRandom(seed, 1) - sDappleAnchorX;
+            float wz = cz * spacing + 1.2f + 5.6f * MoteRandom(seed, 2) - sDappleAnchorZ;
+            float distance = sqrtf((wx - sCamera.targetX) * (wx - sCamera.targetX)
+                                  + (wz - sCamera.targetZ) * (wz - sCamera.targetZ));
+            float edge = fminf(1.0f, fmaxf(0.0f, (11.0f - distance) / 3.0f));
+            if (edge <= 0.0f)
+                continue;
+            const VoxelMapInstance *at = VoxelWorld_GetInstanceAt((int)floorf(wx), (int)floorf(wz));
+            if (!at || at->indoor || !VoxelUnderwater_OpenSea(at->mapGroup, at->mapNum))
+                continue;
+            float ground = VoxelRelief_LiftAt(wx, wz), shift = VoxelRelief_ShiftAt(wx, wz);
+            float x0 = wx - sShaftOriginX, z0 = wz + shift - sShaftOriginZ;
+            float phase = MoteRandom(seed, 3) * 6.2831853f;
+            float sway = 0.10f * sinf(seconds * 0.5235988f + phase);
+            float pulse = 0.84f + 0.16f * sinf(seconds * 0.2617994f + phase);
+            float height = 4.4f + 1.6f * MoteRandom(seed, 4);
+            float width = 0.70f + 0.50f * MoteRandom(seed, 5);
+            float strength = (0.38f + 0.18f * MoteRandom(seed, 6)) * edge * pulse;
+            ++active;
+            for (unsigned row = 0; row < 3; ++row)
+                for (unsigned col = 0; col < 2; ++col)
+                    for (unsigned k = 0; k < 6; ++k)
+                    {
+                        unsigned y = row + corners[k][1], x = col + corners[k][0];
+                        float t = rows[y], side = (float)x - 1.0f;
+                        float spread = width * (1.0f - 0.32f * t);
+                        MoteVertex(&sShafts[sShaftCount++],
+                                   x0 - 0.65f * t + rx * side * spread + sway * t,
+                                   ground + 0.10f + height * t,
+                                   z0 - 0.30f * t + rz * side * spread,
+                                   strength * fade[y] * (x == 1 ? 1.0f : 0.0f));
+                    }
+            for (unsigned m = 0; m < 4; ++m)
+            {
+                unsigned mote = seed + m * 17u;
+                float t = Wrap(MoteRandom(mote, 7) + seconds * 0.025f, 1.0f);
+                float side = (MoteRandom(mote, 8) - 0.5f) * width;
+                float x = x0 - 0.65f * t + rx * side + sway * t;
+                float y = ground + 0.10f + height * t;
+                float z = z0 - 0.30f * t + rz * side;
+                float glint = fminf(1.0f, fminf(t * 5.0f, (1.0f - t) * 5.0f)) * 0.25f * edge;
+                float size = 0.035f + 0.020f * MoteRandom(mote, 9);
+                VoxelGpuVertex *v = &sShafts[sShaftCount];
+                MoteVertex(&v[0], x, y, z, glint);
+                MoteVertex(&v[1], x, y + size, z, 0.0f);
+                MoteVertex(&v[2], x + rx * size, y, z + rz * size, 0.0f);
+                v[3] = v[0]; v[4] = v[2];
+                MoteVertex(&v[5], x, y - size, z, 0.0f);
+                v[6] = v[0]; v[7] = v[5];
+                MoteVertex(&v[8], x - rx * size, y, z - rz * size, 0.0f);
+                v[9] = v[0]; v[10] = v[8]; v[11] = v[1];
+                sShaftCount += VOXEL_SHAFT_DUST_VERTICES;
+            }
+        }
+    if (sShaftCount)
+        GSPGPU_FlushDataCache(sShafts, sShaftCount * sizeof(*sShafts));
 }
 
 /* A softly feathered ribbon, anchored to the map and turned towards the
@@ -7518,23 +8159,45 @@ static void PrepareShafts(void)
     static const unsigned corners[6][2] = {{0,0}, {1,0}, {1,1}, {0,0}, {1,1}, {0,1}};
     const VoxelMapInstance *inst = VoxelWorld_Instance(0);
     const VoxelShaftProfile *profile;
-    float dx, dz, length, rx, rz, daylight;
+    float dx, dz, length, rx, rz, daylight, visibility = 1.0f;
+    bool outdoor;
     unsigned active = 0;
-    float seconds = (float)fmod((double)svcGetSystemTick() / SYSCLOCK_ARM11, 3600.0);
+    double clockSeconds = (double)svcGetSystemTick() / SYSCLOCK_ARM11;
+    float seconds = (float)fmod(clockSeconds, 3600.0);
+    float phase = VoxelShaft_Phase(seconds);
 
     sShaftCount = 0;
+    sShaftUnderwater = false;
     if (!sShafts || !inst || sBattle.on || sSwoop > 0.0f || !CtrSettings_GetInt("voxel_shafts", 1))
+    {
+        sShaftWeather.ready = false;
         return;
+    }
+    if (VoxelWorld_Weather() == VOXEL_WEATHER_UNDERWATER)
+    {
+        sShaftWeather.ready = false;
+        PrepareWaterShafts(inst);
+        return;
+    }
     profile = VoxelShaft_Profile(inst->mapGroup, inst->mapNum);
-    if (!profile) return;
+    if (!profile)
+    {
+        sShaftWeather.ready = false;
+        return;
+    }
+    outdoor = !inst->indoor && CtrGame_IsOutdoor();
     daylight = CtrDayNight_Get()->daylight;
-    if (profile->forest)
+    if (outdoor)
     {
         VoxelWeatherClass weather = VoxelWorld_Weather();
-        if (weather != VOXEL_WEATHER_CLEAR && weather != VOXEL_WEATHER_SUN
-            && weather != VOXEL_WEATHER_SHADE)
-            return;
+        float amount = VoxelWorld_WeatherAmount();
+        float fog = weather == VOXEL_WEATHER_FOG ? VoxelWorld_FogDensity() : 0.0f;
+        float target = VoxelShaft_WeatherTarget(weather, amount, fog, sDroughtBlend, profile->forest);
+        VoxelShaft_StepWeather(&sShaftWeather, target, clockSeconds, false);
+        visibility = sShaftWeather.visible;
     }
+    else
+        sShaftWeather.ready = false;
     if (daylight <= 0.01f) return;
     dx = sCamera.x - sCamera.targetX;
     dz = sCamera.z - sCamera.targetZ;
@@ -7542,20 +8205,36 @@ static void PrepareShafts(void)
     if (length < 0.001f) return;
     rx = dz / length;
     rz = -dx / length;
-    sShaftOriginX = inst->originX;
-    sShaftOriginZ = inst->originY;
-    sShaftBrightness = daylight * (profile->forest ? 2.5f : 1.0f);
+    /* Vertex coordinates are signed 16-bit at 1/512 tile. Route 119 is
+     * 140 tiles long, so map-local coordinates can wrap. Use a nearby whole
+     * tile origin (like the underwater shafts) and keep positions in world
+     * space; the +/-20 tile cull then also bounds every packed coordinate. */
+    sShaftOriginX = (int)floorf(sCamera.targetX);
+    sShaftOriginZ = (int)floorf(sCamera.targetZ);
+    sShaftBrightness = daylight * profile->brightness * visibility;
+    if (sShaftBrightness <= 0.002f) return;
 
     for (size_t i = 0; i < profile->count && active < VOXEL_SHAFT_MAX; ++i)
     {
         const VoxelShaft *shaft = &profile->shafts[i];
+        VoxelShaftLean lean = VoxelShaft_Lean(shaft, outdoor, sDappleSun.active,
+                                              sDappleSun.dx, sDappleSun.dz);
         float wx = inst->originX + shaft->x, wz = inst->originY + shaft->z;
+        float x0 = wx - sShaftOriginX, z0 = wz - sShaftOriginZ;
         float ground, shift, sway;
         if (fabsf(wx - sCamera.targetX) > 20.0f || fabsf(wz - sCamera.targetZ) > 20.0f) continue;
-        ++active;
         ground = VoxelRelief_LiftAt(wx, wz);
         shift = VoxelRelief_ShiftAt(wx, wz);
-        sway = 0.05f * sinf(seconds * 0.35f + (float)i);
+        /* An unusually stretched or elevated map must not overflow the
+         * packed vertex either; omit that beam until it is in range. */
+        if (fabsf(x0) + fabsf(lean.x) + shaft->width + 0.2f >= 63.9f
+            || fabsf(z0 + shift) + fabsf(lean.z) + shaft->width + 0.2f >= 63.9f
+            || ground < -63.8f || ground + shaft->height + 0.2f >= 63.9f)
+            continue;
+        ++active;
+        float pulse = profile->forest ? 0.84f + 0.16f * sinf(phase * 103.0f + (float)i * 0.7f)
+                    : outdoor ? 0.92f + 0.08f * sinf(phase * 103.0f + (float)i * 0.7f) : 1.0f;
+        sway = (profile->forest ? 0.12f : outdoor ? 0.09f : 0.05f) * sinf(phase * 200.0f + (float)i);
         for (unsigned row = 0; row < 3; ++row)
             for (unsigned col = 0; col < 2; ++col)
                 for (unsigned k = 0; k < 6; ++k)
@@ -7563,11 +8242,11 @@ static void PrepareShafts(void)
                     unsigned y = row + corners[k][1], x = col + corners[k][0];
                     float t = rows[y], side = (float)x - 1.0f;
                     float width = shaft->width * (1.0f - 0.32f * t);
-                    float strength = shaft->strength * fade[y] * (x == 1 ? 1.0f : 0.0f);
+                    float strength = shaft->strength * pulse * fade[y] * (x == 1 ? 1.0f : 0.0f);
                     MoteVertex(&sShafts[sShaftCount++],
-                               shaft->x + shaft->leanX * t + rx * side * width + sway * t,
+                               x0 + lean.x * t + rx * side * width + sway * t,
                                ground + 0.08f + shaft->height * t,
-                               shaft->z + shift + shaft->leanZ * t + rz * side * width,
+                               z0 + shift + lean.z * t + rz * side * width,
                                strength);
                 }
         /* Small camera-facing glints drift within each shaft's volume. Their
@@ -7575,13 +8254,13 @@ static void PrepareShafts(void)
         for (unsigned m = 0; m < VOXEL_SHAFT_DUST; ++m)
         {
             unsigned seed = (unsigned)i * VOXEL_SHAFT_DUST + m;
-            float t = Wrap(MoteRandom(seed, 10) + seconds * (0.025f + 0.02f * MoteRandom(seed, 11)), 1.0f);
+            float t = Wrap(MoteRandom(seed, 10) + VoxelShaft_DustTravel(seconds, MoteRandom(seed, 11)), 1.0f);
             float side = (MoteRandom(seed, 12) - 0.5f) * shaft->width;
-            float x = shaft->x + shaft->leanX * t + rx * side + sway * t;
+            float x = x0 + lean.x * t + rx * side + sway * t;
             float y = ground + 0.08f + shaft->height * t;
-            float z = shaft->z + shift + shaft->leanZ * t + rz * side;
+            float z = z0 + shift + lean.z * t + rz * side;
             float fadeIn = fminf(1.0f, fminf(t * 5.0f, (1.0f - t) * 5.0f));
-            float glint = fadeIn * (0.28f + 0.12f * sinf(seconds * 1.1f + (float)seed));
+            float glint = fadeIn * (0.28f + 0.12f * sinf(phase * 630.0f + (float)seed));
             float size = 0.035f + 0.025f * MoteRandom(seed, 13);
             VoxelGpuVertex *v = &sShafts[sShaftCount];
             MoteVertex(&v[0], x, y, z, glint);
@@ -7625,7 +8304,7 @@ static void DrawShafts(const C3D_Mtx *view, const VoxelLight *unlit)
     C3D_TexEnvOpAlpha(env, GPU_TEVOP_A_SRC_R, GPU_TEVOP_A_SRC_ALPHA, GPU_TEVOP_A_SRC_ALPHA);
     C3D_TexEnvFunc(env, C3D_Alpha, GPU_MODULATE);
     C3D_TexEnvScale(env, C3D_Alpha, GPU_TEVSCALE_2);
-    C3D_TexEnvColor(env, (alpha << 24) | 0x00D8F0FFu);
+    C3D_TexEnvColor(env, (alpha << 24) | (sShaftUnderwater ? 0x00F4E8C8u : 0x00D8F0FFu));
     C3D_TexEnvInit(C3D_GetTexEnv(1));
     C3D_TexEnvInit(C3D_GetTexEnv(2));
     FadeFor(false);
@@ -7643,52 +8322,64 @@ static void DrawShafts(const C3D_Mtx *view, const VoxelLight *unlit)
  * Colour is the constant warm white; alpha is the vertex's strength (the
  * twinkle, gone at the corners) x the light's. Added over what is behind.
  */
-static void DrawMotes(const C3D_Mtx *view, const VoxelLight *light, const VoxelLight *unlit)
+static void DrawMotes(const C3D_Mtx *view, const VoxelLight *light, const VoxelLight *unlit,
+                      bool caveLight)
 {
     int originX = (int)floorf(sCamera.targetX), originZ = (int)floorf(sCamera.targetZ);
     float seconds = (float)fmod((double)svcGetSystemTick() / SYSCLOCK_ARM11, 3600.0);
     float len = sqrtf(VOXEL_SUN_DX * VOXEL_SUN_DX + VOXEL_SUN_DZ * VOXEL_SUN_DZ);
-    float windX = VOXEL_SUN_DX / len * VOXEL_MOTE_WIND, windZ = VOXEL_SUN_DZ / len * VOXEL_MOTE_WIND;
+    float wind = caveLight ? 0.045f : VOXEL_MOTE_WIND;
+    float halfX = caveLight ? 6.0f : VOXEL_MOTE_HALF_X;
+    float halfZ = caveLight ? 5.0f : VOXEL_MOTE_HALF_Z;
+    float low = caveLight ? 0.20f : VOXEL_MOTE_LOW;
+    float high = caveLight ? 1.70f : VOXEL_MOTE_HIGH;
+    float size = caveLight ? 0.060f : VOXEL_MOTE_SIZE;
+    float windX = len > 0.001f ? VOXEL_SUN_DX / len * wind : wind;
+    float windZ = len > 0.001f ? VOXEL_SUN_DZ / len * wind : 0.0f;
     /* The camera's right and up in the world: the view's first two rows. */
-    float rx = view->r[0].x * VOXEL_MOTE_SIZE, ry = view->r[0].y * VOXEL_MOTE_SIZE;
-    float rz = view->r[0].z * VOXEL_MOTE_SIZE;
-    float ux = view->r[1].x * VOXEL_MOTE_SIZE, uy = view->r[1].y * VOXEL_MOTE_SIZE;
-    float uz = view->r[1].z * VOXEL_MOTE_SIZE;
+    float rx = view->r[0].x * size, ry = view->r[0].y * size;
+    float rz = view->r[0].z * size;
+    float ux = view->r[1].x * size, uy = view->r[1].y * size;
+    float uz = view->r[1].z * size;
     unsigned strength = (unsigned)(light->motes * 255.0f + 0.5f);
     VoxelGpuVertex *v = sMotes;
     C3D_TexEnv *env;
 
-    for (unsigned i = 0; i < VOXEL_MOTES; ++i)
+    /* The two stereo eyes share the same camera orientation and frame. Do
+     * not rewrite the GPU buffer after the first eye has begun drawing it. */
+    if (!sMotesBuilt || sMotesBuiltFrame != sFrame)
     {
-        float phase = MoteRandom(i, 1) * 6.2832f;
-        /* Where it has drifted to in the anchored world, then brought into
-         * the box around the target. */
-        float wx = MoteRandom(i, 2) * 64.0f + seconds * windX * (0.6f + 0.8f * MoteRandom(i, 3));
-        float wz = MoteRandom(i, 4) * 64.0f + seconds * windZ * (0.6f + 0.8f * MoteRandom(i, 3));
-        float x = Wrap(wx - (float)(originX + sDappleAnchorX) + VOXEL_MOTE_HALF_X,
-                       2.0f * VOXEL_MOTE_HALF_X) - VOXEL_MOTE_HALF_X;
-        float z = Wrap(wz - (float)(originZ + sDappleAnchorZ) + VOXEL_MOTE_HALF_Z,
-                       2.0f * VOXEL_MOTE_HALF_Z) - VOXEL_MOTE_HALF_Z;
-        float y = sCamera.targetY + VOXEL_MOTE_LOW
-                + (VOXEL_MOTE_HIGH - VOXEL_MOTE_LOW) * MoteRandom(i, 5)
-                + 0.15f * sinf(seconds * 0.7f + phase);
-        float glint = 0.55f + 0.45f * sinf(seconds * (1.1f + MoteRandom(i, 6)) + phase * 2.0f);
+        for (unsigned i = 0; i < VOXEL_MOTES; ++i)
+        {
+            float phase = MoteRandom(i, 1) * 6.2832f;
+            /* Where it has drifted to in the anchored world, then brought
+             * into the box around the target. */
+            float wx = MoteRandom(i, 2) * 64.0f + seconds * windX * (0.6f + 0.8f * MoteRandom(i, 3));
+            float wz = MoteRandom(i, 4) * 64.0f + seconds * windZ * (0.6f + 0.8f * MoteRandom(i, 3));
+            float x = Wrap(wx - (float)(originX + sDappleAnchorX) + halfX, 2.0f * halfX) - halfX;
+            float z = Wrap(wz - (float)(originZ + sDappleAnchorZ) + halfZ, 2.0f * halfZ) - halfZ;
+            float y = sCamera.targetY + low + (high - low) * MoteRandom(i, 5)
+                    + 0.15f * sinf(seconds * 0.7f + phase);
+            float glint = 0.55f + 0.45f * sinf(seconds * (1.1f + MoteRandom(i, 6)) + phase * 2.0f);
 
-        MoteVertex(&v[0], x, y, z, glint);
-        MoteVertex(&v[1], x + ux, y + uy, z + uz, 0.0f);
-        MoteVertex(&v[2], x + rx, y + ry, z + rz, 0.0f);
-        v[3] = v[0];
-        MoteVertex(&v[4], x + rx, y + ry, z + rz, 0.0f);
-        MoteVertex(&v[5], x - ux, y - uy, z - uz, 0.0f);
-        v[6] = v[0];
-        MoteVertex(&v[7], x - ux, y - uy, z - uz, 0.0f);
-        MoteVertex(&v[8], x - rx, y - ry, z - rz, 0.0f);
-        v[9] = v[0];
-        MoteVertex(&v[10], x - rx, y - ry, z - rz, 0.0f);
-        MoteVertex(&v[11], x + ux, y + uy, z + uz, 0.0f);
-        v += VOXEL_MOTE_VERTICES;
+            MoteVertex(&v[0], x, y, z, glint);
+            MoteVertex(&v[1], x + ux, y + uy, z + uz, 0.0f);
+            MoteVertex(&v[2], x + rx, y + ry, z + rz, 0.0f);
+            v[3] = v[0];
+            MoteVertex(&v[4], x + rx, y + ry, z + rz, 0.0f);
+            MoteVertex(&v[5], x - ux, y - uy, z - uz, 0.0f);
+            v[6] = v[0];
+            MoteVertex(&v[7], x - ux, y - uy, z - uz, 0.0f);
+            MoteVertex(&v[8], x - rx, y - ry, z - rz, 0.0f);
+            v[9] = v[0];
+            MoteVertex(&v[10], x - rx, y - ry, z - rz, 0.0f);
+            MoteVertex(&v[11], x + ux, y + uy, z + uz, 0.0f);
+            v += VOXEL_MOTE_VERTICES;
+        }
+        GSPGPU_FlushDataCache(sMotes, VOXEL_MOTES * VOXEL_MOTE_VERTICES * sizeof(VoxelGpuVertex));
+        sMotesBuiltFrame = sFrame;
+        sMotesBuilt = true;
     }
-    GSPGPU_FlushDataCache(sMotes, VOXEL_MOTES * VOXEL_MOTE_VERTICES * sizeof(VoxelGpuVertex));
 
     SetModelView(view, originX, originZ);
     SetGrade(unlit);
@@ -7732,8 +8423,10 @@ static void DappleUniforms(int worldX, int worldZ, float lift)
     worldX += sDappleAnchorX;
     worldZ += sDappleAnchorZ;
     float c = sDappleC, s = sDappleS;
-    float u0 = (c * (float)worldX + s * (float)worldZ - sDappleDrift) * sDappleSu;
-    float v0 = (c * (float)worldZ - s * (float)worldX) * sDappleSv;
+    float offsetU = sDappleSun.active ? sDappleSun.offsetU : 0.0f;
+    float offsetV = sDappleSun.active ? sDappleSun.offsetV : 0.0f;
+    float u0 = (c * (float)worldX + s * (float)worldZ - sDappleDrift - offsetU) * sDappleSu;
+    float v0 = (c * (float)worldZ - s * (float)worldX - sDappleDriftV - offsetV) * sDappleSv;
 
     if (lift != 0.0f)
     {
@@ -7752,17 +8445,17 @@ static void DappleUniforms(int worldX, int worldZ, float lift)
  * On the GBA the fog is one 64x64 picture scrolled across the screen by
  * twenty blended sprites. Laid flat over a 3D view it hid the world like a
  * pane of frosted glass, and it moved with the screen instead of the ground.
- * Here it is two banks of drifting mist lying over the ground: one low, about
- * the player's knees, and one at chest height. Each is a single horizontal
- * sheet around the camera, textured with soft tileable noise and blended in
+ * Here it is banks of drifting mist lying over the ground, at different
+ * heights. Their horizontal slices are textured with soft tileable noise and blended in
  * after everything else, depth tested but never written: a wall or a tree
  * that rises through a bank parts it, a sprite stands in it to the height the
  * bank reaches, and the banks thin and darken into the distance haze like
  * the ground under them.
  *
- * The cost is two draws of 384 vertices built once at start-up, one texture
- * read per covered pixel and a 16 KiB texture; the banks slide by moving the
- * sheet, never by rewriting it. They come in and leave with the game's fog
+ * The default is two draws of 384 vertices, built once at start-up. Rusturf's
+ * low bank uses two separated slices in one draw, with an extra texture read
+ * where those slices overlap. The banks slide by moving the geometry, never
+ * by rewriting it. They come in and leave with the game's fog
  * (VoxelWorld_FogDensity), and the compositor drops the flat sprites while
  * they are up (CtrVoxel_DrawsFog).
  */
@@ -7772,24 +8465,24 @@ static void DappleUniforms(int worldX, int worldZ, float lift)
 #define VOXEL_FOG_FADE 0.55f       /* ... share of that reach at which it starts to thin */
 #define VOXEL_FOG_SHEET_VERTICES (VOXEL_FOG_GRID * VOXEL_FOG_GRID * 6)
 
-typedef struct
-{
-    float period;       /* tiles the pattern covers before it repeats */
-    float height;       /* tiles above the player's ground */
-    float driftX, driftZ; /* tiles per second */
-    float strength;     /* the most the bank covers, at full fog */
-} FogBank;
-
-static const FogBank sFogBanks[2] = {
-    {12.0f, 0.30f, -0.55f, 0.00f, 0.58f},
-    {7.0f, 1.10f, -0.85f, -0.25f, 0.34f},
+/* Periods are baked into the meshes; profiles vary motion and height only. */
+static const float sFogPeriods[VOXEL_FOG_BANKS_MAX] = {12.0f, 7.0f};
+static const VoxelFogBank sFogBanks[VOXEL_FOG_BANKS_MAX] = {
+    {0.30f, -0.55f, 0.00f, 0.58f},
+    {1.10f, -0.85f, -0.25f, 0.34f},
 };
 
 /* The sandstorm's dust on the same two sheets (their periods are the sheets'
  * own): low and thick, swept along by the wind (DrawWeather). */
-static const FogBank sSandBanks[2] = {
-    {12.0f, 0.35f, -5.20f, 0.55f, 0.50f},
-    {7.0f, 1.30f, -7.80f, 0.25f, 0.30f},
+static const VoxelFogBank sSandBanks[VOXEL_FOG_BANKS_MAX] = {
+    {0.22f, -7.20f, 0.65f, 0.42f},
+    {1.05f, -9.80f, 0.35f, 0.24f},
+};
+
+/* Very light suspended sediment, well below the density of a fog bank. */
+static const VoxelFogBank sWaterBanks[VOXEL_FOG_BANKS_MAX] = {
+    {0.25f, -0.14f, 0.06f, 0.10f},
+    {1.50f, 0.10f, 0.04f, 0.07f},
 };
 
 /*
@@ -7806,7 +8499,10 @@ static void MakeFog(void)
     } octaves[] = {{4, 1.0f}, {8, 0.55f}, {16, 0.30f}, {32, 0.12f}};
     uint8_t *texels;
 
-    sFogSheets = linearAlloc(2 * VOXEL_FOG_SHEET_VERTICES * sizeof(VoxelGpuVertex));
+    /* Two ordinary banks plus a pair of depth-separated low-fog slices.
+     * The latter are adjacent so they need only one extra-sized draw, not
+     * another texture, render target or draw call. */
+    sFogSheets = linearAlloc(4 * VOXEL_FOG_SHEET_VERTICES * sizeof(VoxelGpuVertex));
     if (sFogSheets == NULL || !C3D_TexInit(&sFogTex, VOXEL_FOG_DIM, VOXEL_FOG_DIM, GPU_A8))
     {
         CtrLog_Write(CTR_LOG_ERROR, "VOXEL: no linear memory for the fog");
@@ -7824,7 +8520,7 @@ static void MakeFog(void)
             {
                 float scale = (float)octaves[o].period / VOXEL_FOG_DIM;
 
-                n += octaves[o].weight * DappleNoise((float)x * scale, (float)y * scale,
+                n += octaves[o].weight * VoxelDapple_Noise((float)x * scale, (float)y * scale,
                                                      octaves[o].period, o + 11);
                 total += octaves[o].weight;
             }
@@ -7843,8 +8539,10 @@ static void MakeFog(void)
      * the coverage at that vertex, falling to nothing towards the rim so the
      * sheet has no edge to see.
      */
-    for (unsigned bank = 0; bank < 2; ++bank)
+    for (unsigned sheet = 0; sheet < 4; ++sheet)
     {
+        unsigned bank = sheet < 2 ? sheet : 0;
+        bool upperSlice = sheet == 3;
         static VoxelVertex quad[VOXEL_FOG_SHEET_VERTICES];
         float cell = 2.0f * VOXEL_FOG_REACH / VOXEL_FOG_GRID;
         unsigned n = 0;
@@ -7863,15 +8561,15 @@ static void MakeFog(void)
 
                     edge = edge < 0.0f ? 0.0f : edge > 1.0f ? 1.0f : edge;
                     quad[n].x = x;
-                    quad[n].y = 0.0f;
+                    quad[n].y = upperSlice ? VOXEL_FOG_FLOOR_SLICE_GAP : 0.0f;
                     quad[n].z = z;
-                    quad[n].u = x / sFogBanks[bank].period;
-                    quad[n].v = z / sFogBanks[bank].period;
+                    quad[n].u = x / sFogPeriods[bank] + (upperSlice ? 0.31f : 0.0f);
+                    quad[n].v = z / sFogPeriods[bank] + (upperSlice ? 0.17f : 0.0f);
                     quad[n].shade = edge * edge * (3.0f - 2.0f * edge);
                     ++n;
                 }
             }
-        PackDynamic(quad, n, sFogSheets + bank * VOXEL_FOG_SHEET_VERTICES);
+        PackDynamic(quad, n, sFogSheets + sheet * VOXEL_FOG_SHEET_VERTICES);
     }
     sHaveFog = true;
 }
@@ -7884,6 +8582,7 @@ static void MakeFog(void)
 #define VOXEL_GLOOM_DIM 64
 #define VOXEL_GLOOM_INNER 0.30f /* share of the radius left clear */
 #define VOXEL_GLOOM_SIZE 520.0f /* pixels across the ring, on the 400x240 view */
+#define VOXEL_FILMBURN_SIZE 640.0f /* covers the view throughout its off-centre drift */
 #define VOXEL_GLOOM_MAX 0.62f   /* how dark the rim is, at full fog */
 
 static void MakeGloom(void)
@@ -8254,6 +8953,55 @@ const C3D_Tex *CtrVoxel_Gloom(float *x, float *y, float *size, float *amount)
 #endif
 }
 
+const C3D_Tex *CtrVoxel_FilmBurn(float *x, float *y, float *size, float *amount)
+{
+#if CTR_VOXEL_LIGHTING
+    const VoxelMapInstance *current = VoxelWorld_Instance(0);
+    if (!sReady || !sHaveGloom || !current || current->indoor || sBattle.on)
+        return NULL;
+    *amount = VoxelWeather_FilmBurnStrength(sDroughtBlend, sWorldFade.amount,
+                                           CtrVoxel_SwoopNeutral()) * sFilmBurnPulse;
+    if (*amount <= 0.001f)
+        return NULL;
+    *x = sFilmBurnX;
+    *y = sFilmBurnY;
+    *size = VOXEL_FILMBURN_SIZE;
+    return &sGloomTex;
+#else
+    (void)x;
+    (void)y;
+    (void)size;
+    (void)amount;
+    return NULL;
+#endif
+}
+
+const C3D_Tex *CtrVoxel_WaterNoise(float *u, float *v, float *amount)
+{
+#if CTR_VOXEL_LIGHTING
+    const VoxelMapInstance *current = VoxelWorld_Instance(0);
+    if (!sReady || !sHaveWaterNoise || !current || current->indoor || sBattle.on
+        || VoxelWorld_Weather() != VOXEL_WEATHER_UNDERWATER)
+        return NULL;
+    *amount = VoxelUnderwater_NoiseStrength(VoxelWorld_WeatherAmount(), sWorldFade.amount,
+                                           CtrVoxel_SwoopNeutral());
+    if (*amount <= 0.001f)
+        return NULL;
+    /* A slow drift and gentle wobble; the shared time is identical in both eyes. */
+    float t = (float)sWeatherSeconds;
+    *u = (float)fmod(sWeatherSeconds * 0.015, 1.0) + 0.018f * sinf(t * 0.5235988f);
+    *v = (float)fmod(sWeatherSeconds * 0.010, 1.0) + 0.018f * sinf(t * 0.2617994f + 0.8f);
+    *u -= floorf(*u);
+    *v -= floorf(*v);
+    return &sWaterNoiseTex;
+#else
+    (void)u;
+    (void)v;
+    (void)amount;
+    return NULL;
+#endif
+}
+
 #if CTR_VOXEL_LIGHTING
 /*
  * The two banks (MakeFog), after the sprites. Each sheet is centred on the
@@ -8263,13 +9011,19 @@ const C3D_Tex *CtrVoxel_Gloom(float *x, float *y, float *size, float *amount)
  * the coverage unchanged (alpha = texture x shade, doubled back) while the
  * haze still sinks the far banks into the distance colour.
  */
-static void DrawBanks(const C3D_Mtx *view, const VoxelLight *light, const FogBank *banks, uint32_t colour,
-                      float density)
+static void DrawBanks(const C3D_Mtx *view, const VoxelLight *light, const VoxelFogBank *banks,
+                      unsigned bankCount, bool layeredFloor, uint32_t colour, float density,
+                      const float *ground)
 {
-    double seconds = (double)svcGetSystemTick() / SYSCLOCK_ARM11;
+    /* Use exactly the same animation time in both eyes. */
+    static double seconds;
     VoxelLight graded = *light;
     C3D_TexEnv *env;
 
+    if (sDrawEye != 1)
+        seconds = (double)svcGetSystemTick() / SYSCLOCK_ARM11;
+    if (bankCount > VOXEL_FOG_BANKS_MAX)
+        bankCount = VOXEL_FOG_BANKS_MAX;
     for (int c = 0; c < 3; ++c)
         graded.sun[c] = graded.shade[c] = 1.0f;
     SetGrade(&graded);
@@ -8280,17 +9034,21 @@ static void DrawBanks(const C3D_Mtx *view, const VoxelLight *light, const FogBan
                    GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ZERO, GPU_ONE);
     BindVertices(sFogSheets);
 
-    for (unsigned bank = 0; bank < 2; ++bank)
+    for (unsigned bank = 0; bank < bankCount; ++bank)
     {
-        float period = banks[bank].period;
+        float period = sFogPeriods[bank];
         float dx = (float)fmod(seconds * banks[bank].driftX, period);
         float dz = (float)fmod(seconds * banks[bank].driftZ, period);
         float strength = banks[bank].strength * density;
+        unsigned first = layeredFloor && bank == 0 ? 2 : bank;
+        unsigned slices = layeredFloor && bank == 0 ? 2 : 1;
         C3D_Mtx model;
 
+        if (strength <= 0.0f)
+            continue;
         Mtx_Copy(&model, view);
         Mtx_Translate(&model, floorf(sCamera.targetX / period) * period + dx,
-                      sCamera.ground + banks[bank].height,
+                      (ground ? ground[bank] : sCamera.ground) + banks[bank].height,
                       floorf(sCamera.targetZ / period) * period + dz, true);
         C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, sUniModelView, &model);
         SetOrigin(0.0f, 0.0f);
@@ -8313,17 +9071,22 @@ static void DrawBanks(const C3D_Mtx *view, const VoxelLight *light, const FogBan
         C3D_TexEnvColor(env, (uint32_t)(strength * 255.0f + 0.5f) << 24);
         /* 2: through - the dapples' stage would modulate by this texture. */
         C3D_TexEnvInit(C3D_GetTexEnv(2));
-        C3D_DrawArrays(GPU_TRIANGLES, (int)(bank * VOXEL_FOG_SHEET_VERTICES),
-                       VOXEL_FOG_SHEET_VERTICES);
+        C3D_DrawArrays(GPU_TRIANGLES, (int)(first * VOXEL_FOG_SHEET_VERTICES),
+                       (int)(slices * VOXEL_FOG_SHEET_VERTICES));
     }
     C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
     TerrainTexEnv(NULL);
     SetGrade(light);
 }
 
-static void DrawFogBanks(const C3D_Mtx *view, const VoxelLight *light, bool cave, float density)
+static void DrawFogBanks(const C3D_Mtx *view, const VoxelLight *light, bool cave, float density,
+                         const VoxelFogProfile *profile)
 {
-    DrawBanks(view, light, sFogBanks, cave ? 0xFFBFAB9Eu : 0xFFF2EBE6u, density); /* 0xAABBGGRR */
+    DrawBanks(view, light, profile ? profile->banks : sFogBanks,
+              profile ? profile->bankCount : VOXEL_FOG_BANKS_MAX,
+              profile && profile->layeredFloor,
+              profile ? profile->bankColour : cave ? 0xFFBFAB9Eu : 0xFFF2EBE6u,
+              density, profile && profile == sFogHeight.profile ? sFogHeight.ground : NULL); /* 0xAABBGGRR */
 }
 
 /*
@@ -8356,10 +9119,13 @@ static void DrawFogBanks(const C3D_Mtx *view, const VoxelLight *light, bool cave
  * sheets (DrawBanks). The compositor drops the game's sprites meanwhile
  * (CtrVoxel_DrawsWeather).
  */
-#define VOXEL_STREAKS 768
+#define VOXEL_STREAKS_BASE 768
+#define VOXEL_STREAKS 1536
 #define VOXEL_FLAKES 512
+#define VOXEL_BUBBLES 108
 #define VOXEL_STREAK_VERTICES 6
 #define VOXEL_FLAKE_VERTICES 12
+#define VOXEL_BUBBLE_VERTICES 36
 #define VOXEL_WEATHER_GROUPS 3
 /* A flake's corners against its middle: soft, but with a body to it. */
 #define VOXEL_FLAKE_RIM 0.35f
@@ -8376,6 +9142,12 @@ static void DrawFogBanks(const C3D_Mtx *view, const VoxelLight *light, bool cave
  * smeared across the picture. */
 #define VOXEL_WEATHER_LENS 1.5f
 #define VOXEL_WEATHER_LENS_RAMP 1.6f
+/* Ash reads as a large foreground card nearer the lens. Keep it further out
+ * than rain and fade it in gradually rather than cutting it off. */
+#define VOXEL_ASH_LENS 4.0f
+#define VOXEL_ASH_LENS_RAMP 2.5f
+#define VOXEL_BUBBLE_LENS 3.0f
+#define VOXEL_BUBBLE_LENS_RAMP 2.0f
 
 typedef struct
 {
@@ -8407,22 +9179,32 @@ static const WeatherKind sRainKind = {
 
 /* Fine grains blown along the ground in long low gusts, warm. */
 static const WeatherKind sSandKind = {
-    {24.0f, 5.0f, 28.0f}, -1.5f, 0xFF7EB8E6u, 0.55f,
+    {24.0f, 5.0f, 28.0f}, -1.5f, 0xFF7EB8E6u, 0.64f,
     {
-        {{-13.0f, -0.6f, 1.0f}, 0.030f, 1.10f, 1.00f},
-        {{-17.0f, -0.3f, 0.6f}, 0.024f, 1.60f, 0.75f},
-        {{-9.5f, 0.4f, 1.6f}, 0.040f, 0.60f, 0.85f},
+        {{-15.0f, -0.6f, 1.0f}, 0.030f, 1.35f, 1.00f},
+        {{-19.0f, -0.3f, 0.6f}, 0.024f, 1.85f, 0.75f},
+        {{-11.0f, 0.4f, 1.6f}, 0.040f, 0.80f, 0.85f},
     },
 };
 
-/* Soft pale flakes drifting down, each layer on its own breeze; large and
- * light enough to read against the grey ground. */
+/* Soft pale flakes drifting down, each layer on its own breeze. */
 static const WeatherKind sAshKind = {
-    {24.0f, 8.0f, 28.0f}, -2.0f, 0xFFE2E6EAu, 1.00f,
+    {24.0f, 8.0f, 28.0f}, -2.0f, 0xFFABB2BCu, 1.00f,
     {
-        {{-0.50f, -0.75f, 0.15f}, 0.120f, 0.0f, 1.00f},
-        {{-0.25f, -1.00f, -0.12f}, 0.100f, 0.0f, 0.95f},
-        {{-0.80f, -0.55f, 0.30f}, 0.145f, 0.0f, 0.85f},
+        {{-0.25f, -0.55f, 0.12f}, 0.070f, 0.0f, 0.80f},
+        {{-0.62f, -0.90f, -0.08f}, 0.110f, 0.0f, 0.95f},
+        {{-1.05f, -0.45f, 0.28f}, 0.150f, 0.0f, 0.85f},
+    },
+};
+
+/* The first two layers are hollow bubbles; the last is tiny suspended
+ * sediment drifting more slowly through the same world-space box. */
+static const WeatherKind sBubbleKind = {
+    {24.0f, 8.0f, 28.0f}, -2.0f, 0xFFF2EDE0u, 0.75f,
+    {
+        {{-0.10f, 0.75f, 0.08f}, 0.090f, 0.0f, 0.80f},
+        {{ 0.12f, 1.15f, 0.04f}, 0.145f, 0.0f, 0.70f},
+        {{ 0.04f, 0.12f, 0.03f}, 0.045f, 0.0f, 0.45f},
     },
 };
 
@@ -8484,17 +9266,33 @@ static void WeatherCorner(WeatherVertex *v, int across, int along, const int16_t
  */
 static void MakeWeather(void)
 {
+    sStreakCapacity = VOXEL_STREAKS;
     sStreaks = linearAlloc(VOXEL_STREAKS * VOXEL_STREAK_VERTICES * sizeof(WeatherVertex));
+    if (sStreaks == NULL)
+    {
+        sStreakCapacity = VOXEL_STREAKS_BASE;
+        sStreaks = linearAlloc(sStreakCapacity * VOXEL_STREAK_VERTICES * sizeof(WeatherVertex));
+    }
     sFlakes = linearAlloc(VOXEL_FLAKES * VOXEL_FLAKE_VERTICES * sizeof(WeatherVertex));
+    if (sFlakes == NULL && sStreaks != NULL && sStreakCapacity > VOXEL_STREAKS_BASE)
+    {
+        /* Keep the old weather density when the expanded buffer competes
+         * with the flakes for scarce linear memory. */
+        linearFree(sStreaks);
+        sStreakCapacity = VOXEL_STREAKS_BASE;
+        sStreaks = linearAlloc(sStreakCapacity * VOXEL_STREAK_VERTICES * sizeof(WeatherVertex));
+        sFlakes = linearAlloc(VOXEL_FLAKES * VOXEL_FLAKE_VERTICES * sizeof(WeatherVertex));
+    }
     if (sStreaks == NULL || sFlakes == NULL)
     {
         CtrLog_Write(CTR_LOG_ERROR, "VOXEL: no linear memory for the weather");
         linearFree(sStreaks);
         linearFree(sFlakes);
         sStreaks = sFlakes = NULL;
+        sStreakCapacity = 0;
         return;
     }
-    for (unsigned i = 0; i < VOXEL_STREAKS; ++i)
+    for (unsigned i = 0; i < sStreakCapacity; ++i)
     {
         WeatherVertex *v = sStreaks + i * VOXEL_STREAK_VERTICES;
         int16_t place[3] = {WeatherFraction(MoteRandom(i, 21)), WeatherFraction(MoteRandom(i, 22)),
@@ -8510,7 +9308,7 @@ static void MakeWeather(void)
         v[4] = v[2];
         WeatherCorner(&v[5], -half, tail, place, 0.0f);
     }
-    GSPGPU_FlushDataCache(sStreaks, VOXEL_STREAKS * VOXEL_STREAK_VERTICES * sizeof(WeatherVertex));
+    GSPGPU_FlushDataCache(sStreaks, sStreakCapacity * VOXEL_STREAK_VERTICES * sizeof(WeatherVertex));
     for (unsigned i = 0; i < VOXEL_FLAKES; ++i)
     {
         static const int fan[4][2][2] = {
@@ -8530,6 +9328,48 @@ static void MakeWeather(void)
         }
     }
     GSPGPU_FlushDataCache(sFlakes, VOXEL_FLAKES * VOXEL_FLAKE_VERTICES * sizeof(WeatherVertex));
+
+    /* Optional and independent: if this small buffer cannot be made, the
+     * underwater view retains the original 2D bubble sprites. */
+    sBubbles = linearAlloc(VOXEL_BUBBLES * VOXEL_BUBBLE_VERTICES * sizeof(WeatherVertex));
+    if (sBubbles == NULL)
+    {
+        CtrLog_Write(CTR_LOG_VIDEO, "VOXEL: no linear memory for underwater bubbles; keeping sprites");
+        return;
+    }
+    for (unsigned i = 0; i < VOXEL_BUBBLES; ++i)
+    {
+        static const int ring[6][2] = {{0, 64}, {55, 32}, {55, -32},
+                                        {0, -64}, {-55, -32}, {-55, 32}};
+        WeatherVertex *v = sBubbles + i * VOXEL_BUBBLE_VERTICES;
+        int16_t place[3] = {WeatherFraction(MoteRandom(i, 41)), WeatherFraction(MoteRandom(i, 42)),
+                            WeatherFraction(MoteRandom(i, 43))};
+        float alpha = 0.65f + 0.35f * MoteRandom(i, 44);
+        bool sediment = i >= 2 * (VOXEL_BUBBLES / VOXEL_WEATHER_GROUPS);
+
+        for (unsigned k = 0; k < 6; ++k)
+        {
+            const int *a = ring[k], *b = ring[(k + 1) % 6];
+            WeatherVertex *q = &v[k * 6];
+            if (sediment)
+            {
+                WeatherCorner(&q[0], 0, 0, place, alpha * 0.55f);
+                WeatherCorner(&q[1], a[0], a[1], place, 0.0f);
+                WeatherCorner(&q[2], b[0], b[1], place, 0.0f);
+                q[3] = q[4] = q[5] = q[0]; /* degenerate second triangle */
+            }
+            else
+            {
+                WeatherCorner(&q[0], a[0], a[1], place, alpha * 0.55f);
+                WeatherCorner(&q[1], b[0], b[1], place, alpha * 0.55f);
+                WeatherCorner(&q[2], b[0] * 3 / 4, b[1] * 3 / 4, place, alpha);
+                q[3] = q[0];
+                q[4] = q[2];
+                WeatherCorner(&q[5], a[0] * 3 / 4, a[1] * 3 / 4, place, alpha);
+            }
+        }
+    }
+    GSPGPU_FlushDataCache(sBubbles, VOXEL_BUBBLES * VOXEL_BUBBLE_VERTICES * sizeof(WeatherVertex));
 }
 
 static float Normalise3(float v[3])
@@ -8552,6 +9392,137 @@ static float WeatherOffset(double seconds, float velocity, float corner, float s
     return (float)(f - floor(f));
 }
 
+/* Reconstruct a sample of the actual GPU flakes. Compute the shared drift
+ * only once per layer; the shader's wrap and box-edge fades are the same. */
+static void AshOffsets(const WeatherGroup *group, unsigned layer, const float corner[3],
+                       double seconds, float offsets[3])
+{
+    VoxelWeatherMotion motion = VoxelWeather_Motion(VOXEL_PARTICLE_ASH);
+    float phase = (float)seconds * motion.frequency + (float)layer * motion.phaseStep;
+    float gustX = VoxelWeather_Gust(phase, motion.x);
+    float gustZ = VoxelWeather_Gust(phase + 1.1f, motion.z);
+    offsets[0] = WeatherOffset(seconds, group->velocity[0], corner[0] - gustX, sAshKind.box[0]);
+    offsets[1] = WeatherOffset(seconds, group->velocity[1], corner[1], sAshKind.box[1]);
+    offsets[2] = WeatherOffset(seconds, group->velocity[2], corner[2] - gustZ, sAshKind.box[2]);
+}
+
+static float AshPosition(const WeatherVertex *v, const float corner[3], const float offsets[3], float pos[3])
+{
+    float place[3] = {v->x / 32768.0f, v->y / 32768.0f, v->z / 32768.0f};
+    float edge = 1.0f;
+    const float edgeRate[3] = {VOXEL_WEATHER_EDGE, VOXEL_WEATHER_TOP, VOXEL_WEATHER_EDGE_ALONG};
+    for (unsigned axis = 0; axis < 3; ++axis)
+    {
+        float f = place[axis] + offsets[axis];
+        f -= floorf(f);
+        pos[axis] = corner[axis] + f * sAshKind.box[axis];
+        edge = fminf(edge, edgeRate[axis] * fminf(f, 1.0f - f));
+    }
+    return edge;
+}
+
+/* Terrain's drawn Z may be shifted by relief and map elevation. Invert that
+ * shift conservatively, then skip unknown, sloped or occupied tiles: a mark
+ * on the wrong side of a cliff or on top of a model looks worse than none. */
+static bool AshSurface(float wx, float renderZ, float *ground)
+{
+    float wz = renderZ;
+    const VoxelMapInstance *inst;
+    const int16_t *cell;
+    int x = (int)floorf(wx), z;
+    for (unsigned i = 0; i < 3; ++i)
+    {
+        z = (int)floorf(wz);
+        inst = VoxelWorld_GetInstanceAt(x, z);
+        if (!inst || inst->indoor)
+            return false;
+        wz = renderZ - VoxelRelief_ShiftAt(wx, wz);
+    }
+    if (fabsf(wz + VoxelRelief_ShiftAt(wx, wz) - renderZ) > 0.05f)
+        return false;
+    z = (int)floorf(wz);
+    inst = VoxelWorld_GetInstanceAt(x, z);
+    if (!inst || inst->indoor)
+        return false;
+    cell = VoxelRelief_Cell(inst, x, z);
+    if ((cell && VoxelRelief_IsSlope(cell)) || VoxelWorld_GetCollision(x, z) != 0)
+        return false;
+    VoxelVisualShape shape = VoxelWorld_ClassifyTile(x, z);
+    if ((shape != VOXEL_SHAPE_FLAT && shape != VOXEL_SHAPE_DECAL)
+        || VoxelBuildings_CellAt(inst, x, z, NULL, NULL))
+        return false;
+    if (VoxelWorld_UsesTreeSprites(inst))
+    {
+        int part = VoxelTree_Part(inst->secondaryTileset, VoxelWorld_GetMetatileId(x, z));
+        if (part >= 0 && part != VOXEL_TREE_GRASS)
+            return false;
+    }
+    *ground = VoxelRelief_LiftAt(wx, wz);
+    return true;
+}
+
+/* A sampled flake gets a small, short-lived ground fleck at its own contact
+ * point. It fades instead of accumulating, so the game's ash tiles and Soot
+ * Sack remain in charge. The other flakes are still depth-tested as usual. */
+static void PrepareAshContacts(void)
+{
+    const VoxelMapInstance *current = VoxelWorld_Instance(0);
+    float amount = VoxelWorld_WeatherAmount();
+    unsigned contacts = 0;
+    const unsigned perLayer = VOXEL_FLAKES / VOXEL_WEATHER_GROUPS;
+    unsigned shown = amount <= 0.0f ? 0 : (unsigned)(perLayer * fminf(amount, 1.0f) + 0.5f);
+    float corner[3] = {sCamera.targetX - sAshKind.box[0] * 0.5f, sCamera.ground + sAshKind.low,
+                       sCamera.z - VOXEL_WEATHER_SOUTH - sAshKind.box[2]};
+    float forward[3] = {sCamera.targetX - sCamera.x, sCamera.targetY - sCamera.y,
+                        sCamera.targetZ - sCamera.z};
+
+    sGroundWeatherVertices = 0;
+    if (!sGroundWeather || !sHaveWeatherProgram || !sFlakes || !current || current->indoor
+        || sBattle.on || VoxelWorld_Weather() != VOXEL_WEATHER_ASH || !shown
+        || Normalise3(forward) <= 0.0001f)
+        return;
+    sGroundWeatherOriginX = (int)floorf(sCamera.targetX);
+    sGroundWeatherOriginZ = (int)floorf(sCamera.targetZ);
+    for (unsigned layer = 0; layer < VOXEL_WEATHER_GROUPS && contacts < VOXEL_RAIN_IMPACTS_MAX; ++layer)
+    {
+        const WeatherGroup *group = &sAshKind.groups[layer];
+        float offsets[3];
+        AshOffsets(group, layer, corner, sWeatherSeconds, offsets);
+        for (unsigned i = 0; i < shown && contacts < VOXEL_RAIN_IMPACTS_MAX; i += 4)
+        {
+            const WeatherVertex *v = &sFlakes[(layer * perLayer + i) * VOXEL_FLAKE_VERTICES];
+            float pos[3], contact[3], contactOffsets[3], ground, contactGround;
+            float edge = AshPosition(v, corner, offsets, pos);
+            if (edge <= 0.01f || pos[1] < sCamera.ground - 3.0f || pos[1] > sCamera.ground + 2.0f
+                || !AshSurface(pos[0], pos[2], &ground))
+                continue;
+            float age = (ground - pos[1]) / -group->velocity[1];
+            if (age < 0.0f || age > 0.8f)
+                continue;
+            AshOffsets(group, layer, corner, sWeatherSeconds - age, contactOffsets);
+            float visible = AshPosition(v, corner, contactOffsets, contact);
+            float depth = (contact[0] - sCamera.x) * forward[0] + (contact[1] - sCamera.y) * forward[1]
+                        + (contact[2] - sCamera.z) * forward[2];
+            float lens = (depth - VOXEL_ASH_LENS) / VOXEL_ASH_LENS_RAMP;
+            visible *= lens < 0.0f ? 0.0f : lens > 1.0f ? 1.0f : lens;
+            if (visible <= 0.01f || !AshSurface(contact[0], contact[2], &contactGround)
+                || fabsf(contact[1] - contactGround) > 0.10f)
+                continue;
+            float life = age / 0.8f;
+            float x = contact[0] - (float)sGroundWeatherOriginX;
+            float z = contact[2] - (float)sGroundWeatherOriginZ;
+            float y = contactGround + 0.04f;
+            float r = 0.055f + 0.055f * life;
+            float p[4][3] = {{x, y, z-r}, {x+r, y, z}, {x, y, z+r}, {x-r, y, z}};
+            float alpha = 0.75f * (1.0f - life) * visible * group->alpha * (v->alpha / VOXEL_SHADE_SCALE);
+            GroundWeatherQuad(p, alpha);
+            ++contacts;
+        }
+    }
+    if (sGroundWeatherVertices)
+        GSPGPU_FlushDataCache(sGroundWeather, sGroundWeatherVertices * sizeof(*sGroundWeather));
+}
+
 /*
  * Colour is the weather's constant; alpha is the vertex's (shade x fade x
  * haze, see the program) x the group's x the weather's, doubled back. Depth
@@ -8562,19 +9533,26 @@ static void DrawWeather(const C3D_Mtx *projection, const C3D_Mtx *view, const Vo
                         VoxelWeatherClass weather, float amount)
 {
     const WeatherKind *kind = weather == VOXEL_WEATHER_RAIN ? &sRainKind
-                            : weather == VOXEL_WEATHER_SAND ? &sSandKind : &sAshKind;
+                            : weather == VOXEL_WEATHER_SAND ? &sSandKind
+                            : weather == VOXEL_WEATHER_UNDERWATER ? &sBubbleKind : &sAshKind;
+    VoxelWeatherMotion motion = VoxelWeather_Motion(weather == VOXEL_WEATHER_RAIN ? VOXEL_PARTICLE_RAIN
+                                                   : weather == VOXEL_WEATHER_SAND ? VOXEL_PARTICLE_SAND
+                                                   : weather == VOXEL_WEATHER_UNDERWATER ? VOXEL_PARTICLE_UNDERWATER
+                                                   : VOXEL_PARTICLE_ASH);
+    bool bubbles = weather == VOXEL_WEATHER_UNDERWATER;
     bool flakes = weather == VOXEL_WEATHER_ASH;
-    const WeatherVertex *vertices = flakes ? sFlakes : sStreaks;
-    unsigned count = flakes ? VOXEL_FLAKES : VOXEL_STREAKS;
-    unsigned per = flakes ? VOXEL_FLAKE_VERTICES : VOXEL_STREAK_VERTICES;
+    const WeatherVertex *vertices = bubbles ? sBubbles : flakes ? sFlakes : sStreaks;
+    unsigned count = bubbles ? VOXEL_BUBBLES : flakes ? VOXEL_FLAKES : sStreakCapacity;
+    unsigned per = bubbles ? VOXEL_BUBBLE_VERTICES : flakes ? VOXEL_FLAKE_VERTICES : VOXEL_STREAK_VERTICES;
     unsigned group = count / VOXEL_WEATHER_GROUPS;
-    /* One time a frame: the right eye's particles where the left eye's are. */
-    static double seconds;
+    /* One time a frame: both eyes and ash ground contacts share positions. */
+    double seconds = sWeatherSeconds;
     float corner[3] = {sCamera.targetX - kind->box[0] * 0.5f, sCamera.ground + kind->low,
                        sCamera.z - VOXEL_WEATHER_SOUTH - kind->box[2]};
     float forward[3] = {sCamera.targetX - sCamera.x, sCamera.targetY - sCamera.y, sCamera.targetZ - sCamera.z};
     float flash = weather == VOXEL_WEATHER_RAIN ? VoxelWorld_Lightning() : 0.0f;
-    float alpha = kind->alpha * (1.0f + 0.5f * flash);
+    float downpour = weather == VOXEL_WEATHER_RAIN ? VoxelWeather_DownpourStrength(amount) : 0.0f;
+    float alpha = kind->alpha * (1.0f + 0.15f * downpour) * (1.0f + 0.5f * flash);
     uint32_t colour = kind->colour;
     VoxelLight graded = *light;
     C3D_AttrInfo *attr;
@@ -8582,8 +9560,6 @@ static void DrawWeather(const C3D_Mtx *projection, const C3D_Mtx *view, const Vo
     C3D_TexEnv *env;
     C3D_Mtx model;
 
-    if (sDrawEye != 1)
-        seconds = fmod((double)svcGetSystemTick() / SYSCLOCK_ARM11, 86400.0);
     Normalise3(forward);
     if (flash > 0.0f)
         colour = 0xFFFFFFFFu;
@@ -8633,8 +9609,15 @@ static void DrawWeather(const C3D_Mtx *projection, const C3D_Mtx *view, const Vo
     for (unsigned g = 0; g < VOXEL_WEATHER_GROUPS; ++g)
     {
         const WeatherGroup *w = &kind->groups[g];
-        unsigned shown = (unsigned)(group * amount + 0.5f);
+        unsigned shown = (flakes || bubbles) ? (unsigned)(group * amount + 0.5f)
+                         : weather == VOXEL_WEATHER_SAND
+                         ? VoxelWeather_SandStreaksShown(group, VOXEL_STREAKS_BASE / VOXEL_WEATHER_GROUPS, amount)
+                         : VoxelWeather_StreaksShown(group, VOXEL_STREAKS_BASE / VOXEL_WEATHER_GROUPS,
+                                                    amount, weather == VOXEL_WEATHER_RAIN);
         float strength = alpha * w->alpha;
+        float phase = (float)seconds * motion.frequency + (float)g * motion.phaseStep;
+        float gustX = VoxelWeather_Gust(phase, motion.x * (1.0f + 0.8f * downpour));
+        float gustZ = VoxelWeather_Gust(phase + 1.1f, motion.z * (1.0f + 0.8f * downpour));
         float across[3], along[3];
 
         if (shown == 0 || strength <= 0.0f)
@@ -8653,8 +9636,8 @@ static void DrawWeather(const C3D_Mtx *projection, const C3D_Mtx *view, const Vo
             Normalise3(across);
             for (int c = 0; c < 3; ++c)
             {
-                across[c] *= w->width;
-                along[c] = back[c] * w->length;
+                across[c] *= w->width * (1.0f + 0.38f * downpour);
+                along[c] = back[c] * w->length * (1.0f + 0.45f * downpour);
             }
         }
         else
@@ -8667,13 +9650,15 @@ static void DrawWeather(const C3D_Mtx *projection, const C3D_Mtx *view, const Vo
             along[1] = view->r[1].y * w->width;
             along[2] = view->r[1].z * w->width;
         }
-        C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniAcross, across[0], across[1], across[2], VOXEL_WEATHER_LENS);
+        C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniAcross, across[0], across[1], across[2],
+                      bubbles ? VOXEL_BUBBLE_LENS : flakes ? VOXEL_ASH_LENS : VOXEL_WEATHER_LENS);
         C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniAlong, along[0], along[1], along[2],
-                      1.0f / VOXEL_WEATHER_LENS_RAMP);
+                      1.0f / (bubbles ? VOXEL_BUBBLE_LENS_RAMP
+                               : flakes ? VOXEL_ASH_LENS_RAMP : VOXEL_WEATHER_LENS_RAMP));
         C3D_FVUnifSet(GPU_VERTEX_SHADER, sUniBoxOffset,
-                      WeatherOffset(seconds, w->velocity[0], corner[0], kind->box[0]),
+                      WeatherOffset(seconds, w->velocity[0], corner[0] - gustX, kind->box[0]),
                       WeatherOffset(seconds, w->velocity[1], corner[1], kind->box[1]),
-                      WeatherOffset(seconds, w->velocity[2], corner[2], kind->box[2]),
+                      WeatherOffset(seconds, w->velocity[2], corner[2] - gustZ, kind->box[2]),
                       VOXEL_WEATHER_EDGE_ALONG);
         C3D_TexEnvColor(C3D_GetTexEnv(0), (colour & 0xFFFFFFu) | 0xFF000000u);
         C3D_TexEnvColor(C3D_GetTexEnv(1),
@@ -9063,6 +10048,28 @@ static void DrawStatics(const C3D_Mtx *view, const VoxelLight *dapples, bool glo
     }
 }
 
+#if CTR_VOXEL_LIGHTING
+/* If an optional weather buffer is unavailable, leave the game's own
+ * screen-space sprites visible instead of claiming the effect. */
+static bool OwnsWeather(VoxelWeatherClass weather)
+{
+    if (!sHaveWeatherProgram)
+        return false;
+    switch (weather)
+    {
+    case VOXEL_WEATHER_RAIN:
+    case VOXEL_WEATHER_SAND:
+        return sStreaks != NULL;
+    case VOXEL_WEATHER_ASH:
+        return sFlakes != NULL;
+    case VOXEL_WEATHER_UNDERWATER:
+        return sBubbles != NULL && VoxelWorld_UnderwaterBubbles();
+    default:
+        return false;
+    }
+}
+#endif
+
 void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
 {
     C3D_Mtx projection, view;
@@ -9075,13 +10082,16 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
 #if CTR_VOXEL_LIGHTING
     /* The swoop: the light towards neutral with the camera. */
     float neutral = CtrVoxel_SwoopNeutral();
-    float fog = !indoor && sHaveFog ? VoxelWorld_FogDensity() : 0.0f;
-    bool cave = fog > 0.0f && VoxelWorld_Underground();
     VoxelWeatherClass weather = indoor ? VOXEL_WEATHER_CLEAR : VoxelWorld_Weather();
-    bool ownsWeather = sHaveWeatherProgram && sStreaks != NULL
-                    && (weather == VOXEL_WEATHER_RAIN || weather == VOXEL_WEATHER_SAND
-                        || weather == VOXEL_WEATHER_ASH);
-    float weatherAmount = ownsWeather ? VoxelWorld_WeatherAmount() * (1.0f - neutral) : 0.0f;
+    float fog = !indoor && sHaveFog && weather != VOXEL_WEATHER_UNDERWATER
+              ? VoxelWorld_FogDensity() : 0.0f;
+    bool cave = fog > 0.0f && VoxelWorld_Underground();
+    const VoxelFogProfile *fogProfile = current
+        ? VoxelWeather_FogProfile(current->mapGroup, current->mapNum,
+                                  VoxelWorld_Underground(), weather == VOXEL_WEATHER_FOG) : NULL;
+    bool ownsWeather = OwnsWeather(weather);
+    float ambienceAmount = !indoor ? VoxelWorld_WeatherAmount() * (1.0f - neutral) : 0.0f;
+    float weatherAmount = ownsWeather ? ambienceAmount : 0.0f;
 #endif
 
     sBloomStrength = 0.0f;
@@ -9096,14 +10106,17 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
     CtrDayNightBlend moon = CtrDayNight_Moonlight(cycle, 0.0f, cycle->rgb);
 
 #if CTR_VOXEL_LIGHTING
-    /* Give these areas a little more contrast around their authored light.
-     * This is an area grade, not illumination cast by the shaft geometry. */
-    if (current && !sBattle.on && CtrSettings_GetInt("voxel_shafts", 1))
+    /* Caves share a dim ambient grade even without authored shafts. The
+     * forest gets its own grade; neither is light cast by the ribbons. */
+    if (current && !sBattle.on)
     {
         const VoxelShaftProfile *profile = VoxelShaft_Profile(current->mapGroup, current->mapNum);
-        if (profile)
+        bool caveGrade = VoxelWorld_Underground();
+        bool forestGrade = profile && profile->forest;
+        float grade = VoxelAtmosphere_Grade(caveGrade, forestGrade,
+                                            CtrSettings_GetInt("voxel_shafts", 1) != 0, neutral);
+        if (grade < 1.0f)
         {
-            float grade = 1.0f - (profile->forest ? 0.16f : 0.14f) * (1.0f - neutral);
             for (unsigned channel = 0; channel < 3; ++channel)
             {
                 light.sun[channel] *= grade;
@@ -9144,7 +10157,8 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
     {
         CameraMatrices(&projection, &view, false, eye);
         PlaceGloom(&projection, &view);
-        sGloomAmount = VOXEL_GLOOM_MAX * fog * (1.0f - neutral);
+        sGloomAmount = VOXEL_GLOOM_MAX * fog * (1.0f - neutral)
+                     * (fogProfile ? fogProfile->gloom : 1.0f);
     }
 #endif
     CameraMatrices(&projection, &view, true, eye);
@@ -9169,7 +10183,7 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
     if (dapples)
     {
         DappleFrame();
-        C3D_TexBind(1, &sDappleTex);
+        C3D_TexBind(1, DappleTexture(current, weather));
     }
 #endif
 
@@ -9409,25 +10423,40 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
     if (fog > 0.0f)
     {
         FadeFor(false);
-        DrawFogBanks(&view, &light, cave, fog * (1.0f - neutral));
+        DrawFogBanks(&view, &light, cave, fog * (1.0f - neutral), fogProfile);
     }
     /* The sand's dust is the fog's sheets, sweeping along the ground. */
     if (weather == VOXEL_WEATHER_SAND && sHaveFog && weatherAmount > 0.0f)
     {
         FadeFor(false);
-        DrawBanks(&view, &light, sSandBanks, 0xFF88BEE0u, weatherAmount);
+        DrawBanks(&view, &light, sSandBanks, VOXEL_FOG_BANKS_MAX, true, 0xFF88BEE0u, weatherAmount, NULL);
+    }
+    if (weather == VOXEL_WEATHER_UNDERWATER && sHaveFog && ambienceAmount > 0.0f)
+    {
+        FadeFor(false);
+        DrawBanks(&view, &light, sWaterBanks, VOXEL_FOG_BANKS_MAX, false, 0xFFE1C4A0u, ambienceAmount, NULL);
     }
     /* Authored shafts share the world's depth; cave dust catches their light. */
     if (sShaftCount)
     {
         const VoxelShaftProfile *profile = current ? VoxelShaft_Profile(current->mapGroup, current->mapNum) : NULL;
         DrawShafts(&view, &unlit);
-        if (profile && !profile->forest)
+        if (profile && !profile->forest && VoxelWorld_Underground())
             light.motes = fmaxf(light.motes, 0.20f * sShaftBrightness);
     }
+    /* Small, slow cave dust is rendered in the world before the existing
+     * flashlight/lantern mask. The mask reveals it only where the player can
+     * see, and world depth still hides motes behind walls. This reuses the
+     * normal mote buffer and draw rather than adding another screen pass. */
+    bool caveLight = VoxelWorld_Underground() && CtrVideo_FieldLightVisible();
+    if (caveLight)
+        light.motes = fmaxf(light.motes, 0.28f);
     /* Before the rays, which leave the orthographic projection behind. */
     if (sMotes != NULL && light.motes > 0.005f)
-        DrawMotes(&view, &light, &unlit);
+        DrawMotes(&view, &light, &unlit, caveLight);
+    /* Ground contacts are in the world, before the rays' orthographic projection. */
+    if ((weather == VOXEL_WEATHER_RAIN || weather == VOXEL_WEATHER_ASH) && weatherAmount > 0.0f)
+        DrawGroundWeather(&view, &unlit, &light, weatherAmount, weather == VOXEL_WEATHER_ASH);
 #endif
 #if CTR_VOXEL_LIGHTING
     {
@@ -9436,7 +10465,7 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
         if (rays)
         {
             if (!dapples)
-                C3D_TexBind(1, &sDappleTex);
+                C3D_TexBind(1, DappleTexture(current, weather));
             DrawRays(&light, &unlit);
         }
         if (dapples || rays)
@@ -9454,8 +10483,10 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
         weatherTicks += svcGetSystemTick() - start;
         if (++weatherDraws == 600)
         {
-            CtrLog_Write(CTR_LOG_VIDEO, "VOXEL weather class=%u amount=%.2f lightning=%.2f cpu=%.3f ms a draw",
+            CtrLog_Write(CTR_LOG_VIDEO, "VOXEL weather class=%u amount=%.2f lightning=%.2f impacts=%u vertices cpu=%.3f ms a draw",
                          (unsigned)weather, weatherAmount, VoxelWorld_Lightning(),
+                         (weather == VOXEL_WEATHER_RAIN || weather == VOXEL_WEATHER_ASH)
+                            ? sGroundWeatherVertices : 0,
                          weatherTicks * 1000.0f / SYSCLOCK_ARM11 / weatherDraws);
             weatherTicks = 0;
             weatherDraws = 0;
@@ -9519,7 +10550,20 @@ float CtrVoxel_FocusDistance(void)
     float dx = sCamera.x - sCamera.targetX;
     float dy = sCamera.y - sCamera.targetY;
     float dz = sCamera.z - sCamera.targetZ;
-    return sqrtf(dx * dx + dy * dy + dz * dz);
+    float depth = sqrtf(dx * dx + dy * dy + dz * dz);
+    float targetOffset = 0.0f;
+    if (sCinematicLens.focusActorActive)
+    {
+        float x,z,ground;
+        if (VoxelEntities_GetLocalWorldPos(sCinematicLens.focusActor,&x,&z,&ground) && depth > 0.01f)
+        {
+            float actorDepth = ((sCamera.x-(x+0.5f))*dx + (sCamera.y-(ground+0.5f))*dy
+                                + (sCamera.z-(z+0.7f))*dz) / depth;
+            targetOffset = actorDepth-depth;
+        }
+    }
+    float offset=sCinematicLens.focusFromOffset+(targetOffset-sCinematicLens.focusFromOffset)*sCinematicLens.focus.value;
+    return VoxelLens_Clamp(depth+offset,1.0f,200.0f);
 }
 
 /* The pair's interocular distance in world units for this frame's slider,

@@ -1,0 +1,21 @@
+--- a/src/field_screen_effect.c
++++ b/src/field_screen_effect.c
+@@ -1242,6 +1242,18 @@
+     }
+ }
+ 
++#ifdef PORT_BRIDGE
++/* BG0 is a colour effect here, not the normal field text layer. */
++bool8 Port_OrbEffectActive(void)
++{
++    u8 taskId = FindTaskIdByFunc(Task_OrbEffect);
++    if (taskId == TASK_NONE)
++        return FALSE;
++    /* State 1 has not filled BG0 yet; state 5 has already cleared it. */
++    return gTasks[taskId].data[0] >= 2 && gTasks[taskId].data[0] != 5;
++}
++#endif
++
+ void DoOrbEffect(void)
+ {
+     u8 taskId = CreateTask(Task_OrbEffect, 80);

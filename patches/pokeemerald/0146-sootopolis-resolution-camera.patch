@@ -1,0 +1,44 @@
+--- a/data/maps/SootopolisCity/scripts.inc
++++ b/data/maps/SootopolisCity/scripts.inc
+@@ -506,8 +506,20 @@
+ 	applymovement LOCALID_CAMERA, SootopolisCity_Movement_PanToActionFromPokeCenter
+ 	waitmovement 0
+ 	special RemoveCameraObject
++#ifdef PORT_BRIDGE
++    @ Re-establish the fighting pair before the original animated sequence.
++    camera_scene
++    camera_anchor 31, 44
++    camera_height 12
++    camera_view 1, 90, 40, 0
++    waitcamera
++#endif
+ 	delay 60
+ 	fadescreenspeed FADE_TO_BLACK, 8
++#ifdef PORT_BRIDGE
++    @ Release camera ownership while the screen is black.
++    camera_end
++#endif
+ 	call SootopolisCity_EventScript_SetRoughWater
+ 	removeobject LOCALID_SOOTOPOLIS_GROUDON
+ 	removeobject LOCALID_SOOTOPOLIS_KYOGRE
+@@ -559,8 +571,20 @@
+ 	applymovement LOCALID_CAMERA, SootopolisCity_Movement_PanToActionFromDive
+ 	waitmovement 0
+ 	special RemoveCameraObject
++#ifdef PORT_BRIDGE
++    @ Re-establish the fighting pair before the original animated sequence.
++    camera_scene
++    camera_anchor 31, 44
++    camera_height 12
++    camera_view 1, 90, 40, 0
++    waitcamera
++#endif
+ 	delay 60
+ 	fadescreenspeed FADE_TO_BLACK, 8
++#ifdef PORT_BRIDGE
++    @ Release camera ownership while the screen is black.
++    camera_end
++#endif
+ 	call SootopolisCity_EventScript_SetRoughWater
+ 	removeobject LOCALID_SOOTOPOLIS_GROUDON
+ 	removeobject LOCALID_SOOTOPOLIS_KYOGRE

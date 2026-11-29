@@ -64,8 +64,8 @@ those script branches.
   is the player. Selection disables follow until explicitly enabled.
 - `camera_move frames, distance, pitch, yaw`: one concurrent eased move to the
   selected pair. Distance is 50..120 percent of the independent gameplay camera
-  distance, so 90 is 10% closer. Pitch is an offset of -8..8 degrees from gameplay
-  (absolute camera pitch remains 30..55); yaw is -30..30 degrees from gameplay.
+  distance, so 90 is 10% closer. Pitch is an offset of -24..8 degrees from gameplay
+  (absolute camera pitch remains 18..55); yaw is -30..30 degrees from gameplay.
   Reframing always uses the gameplay baseline, avoiding compounded zoom.
 - `camera_orbit frames, distance, pitch, heading`: the same concurrent move,
   with heading 30..150 degrees (90 is the front view). The Potion offer uses
@@ -90,6 +90,21 @@ those script branches.
   voxel scenes, in game pixels (0..160), for the selected pair. It eases in
   with the shot and does not change the puzzle flash level. Selecting a new
   pair clears it. Use sparingly when darkness would hide a speaking character.
+- `camera_focus actor, frames`: ease depth-of-field focus toward an actor without
+  moving the camera. `camera_focus 0xffff, frames` returns focus to the aim.
+  The focus tracks a moving actor; if the actor is unavailable it falls back to
+  the aim. Blur strength is still the player's setting. Cues start alongside
+  other motion and are not included in `waitcamera`.
+- `camera_roll degrees, frames`: ease a bounded -8..8 degree world roll; the
+  dialogue UI stays level. Use sparingly and check sprite shimmer and edges.
+- `camera_dolly_zoom TRUE, frames`: ease in field-of-view compensation for
+  subsequent camera motion, preserving apparent size at the original aim
+  plane within an 18..60 degree FOV. Set it after arriving at the start pose,
+  then start the move; use `camera_dolly_zoom FALSE, frames` to ease it out.
+  These controls require an active actor or scenic camera. All lens effects
+  return to normal during `camera_return`, and cancel on leaving the field.
+  A dolly changes the view beyond the geometry-only camera-path preflight;
+  inspect the entire shot, particularly at the screen edges.
 - `camera_follow TRUE` / `FALSE`: smoothly follow the pair as their sprites
   walk, or freeze the current tracking offset. Positions use the same sub-tile
   movement interpolation as their billboards, followed with a small damping.
@@ -108,6 +123,30 @@ in those variables across camera commands. Existing script opcodes (`setvar`,
 build keeps the original shop scene. In a 3DS build with the voxel renderer
 unavailable, camera commands fall back without blocking the story.
 
+## Lens example
+
+A deliberately small trial, to be staged and reviewed before using it in a
+story scene:
+
+```asm
+camera_pair LOCALID_PLAYER, LOCALID_EXAMPLE
+camera_height 8
+camera_orbit 72, 60, -12, 125
+waitcamera
+camera_focus LOCALID_EXAMPLE, 180
+camera_roll 5, 180
+camera_dolly_zoom TRUE, 1
+camera_orbit 720, 80, -12, 125
+@ Original dialogue here; lens cues can continue during the text.
+@ camera_return restores focus, roll and FOV with the camera.
+```
+
+Focus only has a visible effect if the player's depth-of-field setting is on
+and subjects have sufficient depth separation. The camera preflight does not
+account for the changing FOV or roll; check both eyes and the whole shot,
+including sprites, the textbox, missing geometry and frame edges. The example illustrates the lens controls; the Wallace scene uses related cues
+and a lower angle, with separate shots for the question and answer.
+
 ## Visibility and scope
 
 An authored move preflights the same eased path it will display against scenery
@@ -116,8 +155,8 @@ both actors stand at roughly the same ground height (within a quarter tile).
 The walking hold tracks interpolated positions but does not yet continuously
 recheck occlusion. Roofs, thin props, missing model sides, other moving actors
 and all dialogue approach directions still need scene-by-scene visual review.
-The voxel depth-of-field effect focuses at the camera's current aim point and
-uses scene depth for its foreground and background falloff. Its strength is
+The voxel depth-of-field effect normally focuses at the camera's aim point; a
+script can direct its focus to an actor. It uses scene depth for its foreground and background falloff. Its strength is
 controlled by the existing 3D blur option; the dialogue UI stays sharp.
 
 Angular composition and tracking are previewed in Oldale. This is the first
@@ -186,9 +225,10 @@ existing scene timing are unchanged.
 Patch 0085 adds `camera_scene`, `camera_anchor x, y`, and
 `camera_view frames, distance, pitch, yaw`. Anchors are current-map tile
 coordinates. Scenic pitch (30..55 degrees) and yaw (-60..60) are authored
-absolute angles; distance (50..180 percent) uses the independent gameplay
+absolute angles; distance (50..300 percent) uses the independent gameplay
 camera distance. Each view starts at the displayed pose, so consecutive views
 form a dolly/flyover path; a one-frame view cuts to its destination instead.
+Wide views need map-streaming, map-edge and hardware-performance checks.
 FOV remains fixed. Dialogue framing limits remain
 unchanged.
 

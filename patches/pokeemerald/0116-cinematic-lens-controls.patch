@@ -1,0 +1,39 @@
+--- a/data/specials.inc
++++ b/data/specials.inc
+@@ -573,3 +573,9 @@
+ #ifdef PORT_BRIDGE
+     def_special Port_CameraLight
+ #endif
++
++#ifdef PORT_BRIDGE
++    def_special Port_CameraFocus
++    def_special Port_CameraRoll
++    def_special Port_CameraDolly
++#endif
+--- a/asm/macros/event.inc
++++ b/asm/macros/event.inc
+@@ -2071,3 +2071,24 @@
+     special Port_CameraLight
+     .endm
+ #endif
++
++#ifdef PORT_BRIDGE
++    @ Rack focus to an actor, or 0xffff for the camera aim. Runs alongside motion.
++    .macro camera_focus actor=0xffff, frames=60
++    setvar VAR_0x8004, \actor
++    setvar VAR_0x8006, \frames
++    special Port_CameraFocus
++    .endm
++    @ A bounded camera roll in degrees, over rendered frames.
++    .macro camera_roll degrees=0, frames=60
++    setvar VAR_0x8004, \degrees
++    setvar VAR_0x8006, \frames
++    special Port_CameraRoll
++    .endm
++    @ Compensate FOV during a separate camera move; clear after the shot.
++    .macro camera_dolly_zoom enabled=1, frames=1
++    setvar VAR_0x8004, \enabled
++    setvar VAR_0x8006, \frames
++    special Port_CameraDolly
++    .endm
++#endif

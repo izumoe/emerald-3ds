@@ -212,6 +212,8 @@ typedef struct
     uint16_t (*out)[64];    /* the composed blocks: `pixels`, or a kept state */
     uint16_t hash[VOXEL_ANIM_HASH];
     uint32_t key[2];        /* the written tiles' content the pass composes */
+    unsigned paletteId;     /* live palette to apply to the active pair, or 16 */
+    uint16_t palette[16];   /* snapshot for the duration of this pass */
     int state;              /* the kept state it composes into, or -1 */
     bool kept;              /* taken from a kept state, not composed */
     unsigned blocks, composed;
@@ -220,6 +222,8 @@ typedef struct
 
 /* A new pass over the tiles in `work` (bit t: tile t written). */
 void VoxelAnim_Begin(VoxelAnimPass *pass, const uint8_t work[128]);
+/* Include a palette-only animation in this pass, for the active pair only. */
+void VoxelAnim_SetPalette(VoxelAnimPass *pass, unsigned palette, const uint16_t colors[16]);
 /* The last pass again, for the same tiles in the same atlases: its slots
  * and blocks kept, composed anew from the tiles as they are now - or taken
  * whole from a state composed before, when the tiles hold one again. */

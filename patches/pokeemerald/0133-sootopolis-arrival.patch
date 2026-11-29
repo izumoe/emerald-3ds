@@ -1,0 +1,58 @@
+--- a/data/maps/SootopolisCity/scripts.inc
++++ b/data/maps/SootopolisCity/scripts.inc
+@@ -32,6 +32,10 @@
+ 	return
+ 
+ SootopolisCity_OnTransition:
++#ifdef PORT_BRIDGE
++    setvar VAR_TEMP_7, 0
++    call_if_unset FLAG_VISITED_SOOTOPOLIS_CITY, SootopolisCity_CameraArm
++#endif
+ 	setflag FLAG_VISITED_SOOTOPOLIS_CITY
+ 	call_if_eq VAR_SOOTOPOLIS_CITY_STATE, 1, SootopolisCity_EventScript_HideMapNamePopup
+ 	call_if_eq VAR_SKY_PILLAR_STATE, 1, SootopolisCity_EventScript_HideMapNamePopup
+@@ -165,6 +169,9 @@
+ SootopolisCity_OnFrame:
+ 	map_script_2 VAR_SOOTOPOLIS_CITY_STATE, 1, SootopolisCity_EventScript_StartLegendariesScene
+ 	map_script_2 VAR_SKY_PILLAR_STATE, 1, SootopolisCity_EventScript_StartRayquazaScene
++#ifdef PORT_BRIDGE
++    map_script_2 VAR_TEMP_7, 1, SootopolisCity_CameraArrival
++#endif
+ 	.short 0
+ 
+ /* If not at PokeCenter, assumed to have arrived via Dive*/
+@@ -1748,3 +1755,34 @@
+ 	.string "WALLACE: I'm sure that you will be\n"
+ 	.string "dazzled by my mentor's breathtakingly\l"
+ 	.string "elegant battle style.$"
++
++#ifdef PORT_BRIDGE
++SootopolisCity_CameraArm:
++    goto_if_ne VAR_SOOTOPOLIS_CITY_STATE, 0, SootopolisCity_CameraArmDone
++    goto_if_ne VAR_SKY_PILLAR_STATE, 0, SootopolisCity_CameraArmDone
++    goto_if_set FLAG_KYOGRE_ESCAPED_SEAFLOOR_CAVERN, SootopolisCity_CameraArmDone
++    getplayerxy VAR_TEMP_0, VAR_TEMP_1
++    goto_if_lt VAR_TEMP_1, 35, SootopolisCity_CameraArmDone
++    setvar VAR_TEMP_7, 1
++SootopolisCity_CameraArmDone:
++    return
++SootopolisCity_CameraArrival::
++    lockall
++    setvar VAR_TEMP_7, 0
++    delay 60
++    camera_scene
++    @ Begin at the Gym and pull back to establish the crater city.
++    camera_anchor 31, 32
++    camera_view 1, 100, 45, 10
++    waitcamera
++    camera_hold 60
++    camera_anchor 31, 26
++    camera_view 240, 220, 55, 0
++    waitcamera
++    camera_hold 60
++    camera_return 120
++    waitcamera
++    camera_end
++    releaseall
++    end
++#endif

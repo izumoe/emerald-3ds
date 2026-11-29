@@ -1,0 +1,30 @@
+--- a/data/maps/SootopolisCity/scripts.inc
++++ b/data/maps/SootopolisCity/scripts.inc
+@@ -1347,11 +1347,27 @@
+ 	end
+ 
+ SootopolisCity_EventScript_GiveWaterfall::
++#ifdef PORT_BRIDGE
++    camera_pair LOCALID_PLAYER, LOCALID_SOOTOPOLIS_WALLACE
++    camera_height 8
++    camera_orbit 72, 60, -6, 115
++    waitcamera
++    camera_orbit 900, 52, -6, 115
++#endif
+ 	msgbox SootopolisCity_Text_ThankYouForHelpAcceptThis, MSGBOX_DEFAULT
+ 	giveitem ITEM_HM_WATERFALL
+ 	setflag FLAG_RECEIVED_HM_WATERFALL
++#ifdef PORT_BRIDGE
++    @ A gentler wider view as he points the player toward the Gym.
++    camera_orbit 150, 70, -4, 100
++#endif
+ 	msgbox SootopolisCity_Text_ExplainWaterfallGoToGym, MSGBOX_DEFAULT
+ 	closemessage
++#ifdef PORT_BRIDGE
++    camera_return 48
++    waitcamera
++    camera_end
++#endif
+ 	call_if_eq VAR_FACING, DIR_NORTH, SootopolisCity_EventScript_WallaceMoveFromGym
+ 	call_if_eq VAR_FACING, DIR_EAST, SootopolisCity_EventScript_WallaceMoveFromGym
+ 	call_if_eq VAR_FACING, DIR_WEST, SootopolisCity_EventScript_WallaceMoveFromGymWest

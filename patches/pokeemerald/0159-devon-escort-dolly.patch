@@ -1,0 +1,14 @@
+--- a/data/maps/RustboroCity_DevonCorp_3F/scripts.inc
++++ b/data/maps/RustboroCity_DevonCorp_3F/scripts.inc
+@@ -60,8 +60,10 @@
+ 
+ #ifdef PORT_BRIDGE
+     camera_pair LOCALID_PLAYER, LOCALID_DEVON_CORP_3F_EMPLOYEE
++    camera_offset -12, 0
+     camera_follow TRUE
+-    camera_move 120, 85, -2, 20
++    @ Slide alongside the escort while keeping both characters in view.
++    camera_move 180, 78, -2, 20
+ #endif
+ 	applymovement LOCALID_DEVON_CORP_3F_EMPLOYEE, RustboroCity_DevonCorp_3F_Movement_LeadPlayerToPresident
+ 	applymovement LOCALID_PLAYER, RustboroCity_DevonCorp_3F_Movement_PlayerFollowToPresident

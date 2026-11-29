@@ -30,7 +30,9 @@ them, at the console's capacity. What it shows is what the console has.
         no layouts also connected maps whose building pages cannot share
         the page arena. Exit 1 when any.
 
-The dump is rebuilt when its sources are newer (msys2 mingw64 gcc).
+Set VOXEL_RELIEF or VOXEL_BUILDINGS to inspect a trial asset without
+replacing the normal pack. The dump is rebuilt when its sources are newer
+(msys2 mingw64 gcc).
 """
 
 import argparse
@@ -96,7 +98,7 @@ def build_dump():
         raise SystemExit("host compiler not found; set HOSTCC to a native C compiler")
     cmd = compiler + ["-std=c99", "-O2", "-I" + hostinc, "-Iinclude", "-Isrc/voxel",
            "-DPORT_LOG(...)=((void)0)", "-DCTR_VOXEL_LIGHTING=1", "-DVOXEL_HOST_FILES",
-           '-DVOXEL_BUILDINGS_PATH="romfs/voxel/buildings.bin"',
+           '-DVOXEL_BUILDINGS_PATH=(getenv("VOXEL_BUILDINGS") ? getenv("VOXEL_BUILDINGS") : "romfs/voxel/buildings.bin")',
            # a trial relief (VOXEL_RELIEF, as voxel_relief_lines.use_relief)
            '-DVOXEL_RELIEF_PATH=(getenv("VOXEL_RELIEF") ? getenv("VOXEL_RELIEF") : "romfs/voxel/relief.bin")',
            '-DVOXEL_REGIONS_PATH="romfs/voxel/regions.bin"',
@@ -116,7 +118,7 @@ class Buildings:
     """romfs/voxel/buildings.bin as the console reads it."""
 
     def __init__(self, path=None):
-        with open(path or os.path.join(PORT, "romfs", "voxel", "buildings.bin"), "rb") as source:
+        with open(path or os.environ.get("VOXEL_BUILDINGS") or os.path.join(PORT, "romfs", "voxel", "buildings.bin"), "rb") as source:
             b = self.blob = source.read()
         if b[:4] not in (b"VXB8", b"VXB9"):
             raise ValueError("unsupported buildings format: %r" % b[:4])

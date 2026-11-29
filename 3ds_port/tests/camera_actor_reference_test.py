@@ -20,7 +20,7 @@ const struct Map *VoxelWorld_Instance(unsigned i) {(void)i;return &map;}
 bool GetObjectWorldPos(const struct ObjectEvent *o,const struct Sprite *s,float *x,float *z) {
  (void)s;*x=o->x;*z=o->z;return true;
 }
-float ObjectDeck(const struct ObjectEvent *o,float x,float z) {(void)o;(void)x;(void)z;return 0;}
+float ObjectDeck(const struct ObjectEvent *o,float x,float z,float *shift) {(void)o;(void)x;(void)z;if(shift)*shift=0;return 0;}
 float VoxelRelief_LiftAt(float x,float z) {(void)x;(void)z;return 0;}
 float VoxelRelief_ShiftAt(float x,float z) {(void)x;(void)z;return 0;}
 '''+s[a:b]+r'''

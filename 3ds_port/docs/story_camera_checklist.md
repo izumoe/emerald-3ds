@@ -13,6 +13,11 @@ entries identify the opening shots checked in staged takes; a checked story
 box alone does not mean every dialogue, reverse angle or departure has had
 that refinement. Review remaining shots scene by scene with the textbox shown.
 
+A [script-level direction pass](camera_direction_pass.md) inventories all 50
+maps with camera cues, including the reasons for retained and revised shots.
+It does not replace staged and hardware review, particularly after the change
+to character anchors.
+
 **Environment** is tracked independently of camera work:
 
 - **Captured 3D**: the named scene or location was recorded with the voxel
@@ -102,9 +107,9 @@ the modelling, alternate-branch and hardware notes remain open follow-ups.
 - [x] **Rustboro city introduction** — Rustboro. Camera: multi-shot city
   prototype recorded. Environment: **captured 3D**; building assets exist.
   This is the same prototype tracked in Area reveals below; the checked box
-  records its approved creative pass, not an implemented arrival trigger.
-  Establishing orbit, static Mart, Gym/Devon and return flyover. Optional
-  arrival treatment; decide when it should play and how it is skipped.
+  records its approved creative pass. A first-south-arrival trigger exists;
+  test a connected arrival, alternate entrances, revisits and skipping.
+  Establishing orbit, static Mart, Gym/Devon and return flyover.
 
 ## Dewford, Slateport and Mauville
 
@@ -251,20 +256,32 @@ checked captures also need branch, model and hardware review.
   washes out the group. Environment: summit **captured 3D** for one staged approach, with heavy fog;
   check other approaches. The confrontation and explanation are recorded.
 - [ ] **Magma Hideout at Mt. Chimney** — hideout / Groudon chamber. Camera:
-  first Maxie battle script; awakening needs direction and visual review.
-  Environment: **check**. Stage Maxie's awakening attempt, battle and
-  Groudon's departure, with clear views of the legendary Pokémon.
-- [ ] **Slateport submarine theft** — harbor. Camera: Stern and Archie dialogue scripted. Environment: **check** harbor
-  and submarine; check all four approaches and the escape. Stage Stern, the crowd, Archie and
-  the getaway as a short sequence.
+  first pass for Maxie's opening, the blue-orb activation, Groudon's awakening
+  and departure, and the lead-in to the existing battle script. Environment:
+  **captured 3D** for one staged approach in the chamber; check other player
+  positions and chamber edges. The emulator take uses a forced event and test
+  party; check the natural approach, battle return, fast dialogue, stereo and
+  physical hardware before calling the sequence complete.
+- [ ] **Slateport submarine theft** — city interview and harbor. Camera: first
+  pass for the interview, interruption, Archie and the wider escape. The harbor
+  take covers one staged approach and Stern's response; check the interview,
+  crowd and the other three approaches. Environment: harbor **captured 3D** for
+  that approach, but the submarine is the original striped shadow sprite and
+  needs art/mapping review. Check the natural transition, stereo and hardware.
 - [ ] **Aqua Hideout** — Lilycove hideout / submarine bay. Camera: Matt's battle
-  scripted. Environment: **check** interiors and moving actors; submarine
-  escape composition still needs review. Build toward the
-  administrator encounter and submarine escape.
+  scripted; his post-battle explanation and the submarine escape now have a
+  first pass, recorded from a staged post-battle position. Environment: bay
+  **captured 3D** for that position; the submarine is a striped shadow sprite.
+  Check the natural battle return, other approaches, stereo and hardware.
 - [ ] **Mossdeep Space Center** — Space Center. Camera: Steven's initial
-  dialogue scripted. Environment: **check** exterior, interiors and team
-  positions; the multi-battle and aftermath need direction. Introduce the
-  attack, Steven's partnership and the battle with Maxie and Tabitha.
+  dialogue is scripted; an aftermath experiment is kept outside the shipping
+  patch series in `3ds_port/experiments/space-center-camera-unfinished.patch`.
+  The staged aftermath
+  exposes black space at the room edge and crowded, overlapping actors, so it
+  needs reframing and/or geometry work. Environment: **captured 3D with gaps**
+  for that staged position; check the exterior and other interior positions.
+  Review the attack, Steven's partnership, special multi-battle, natural return,
+  other approaches, stereo and hardware.
 - [x] **Tate and Liza** — Mossdeep Gym. Camera: group shot and battle return
   recorded for one approach; the one-Pokémon branch keeps the original view.
   The leaders' stage now lifts actors to its surface rather than leaving them
@@ -274,31 +291,71 @@ checked captures also need branch, model and hardware review.
   **captured 3D**; the original map has black void between islands. Review the
   battle return, other puzzle states and hardware.
 - [ ] **Seafloor Cavern** — cavern / Kyogre chamber. Camera: Archie battle
-  scripted. Environment: **check** underwater approach and chamber; the
-  awakening retains the original camera and needs direction. Stage Archie,
-  Kyogre's awakening and the transition to the weather crisis.
+  scripted. A first pass adds close Kyogre views around the original orb
+  effect, then frames Archie's report and Maxie's arrival and their departure.
+  The post-battle event is staged separately from the battle; check the actual
+  battle return, actor placement, fast input, stereo and hardware. In the staged
+  take, the original orb effect renders as a large opaque red rectangle over
+  the center of the screen. The voxel overlay now uses the original circular
+  window and alpha weights; staged emulator takes show the flash blending over
+  the world in mono and stereoscopic 3D. Verify on physical hardware.
+  Environment: **check** underwater approach and chamber coverage.
+
+- [x] **Route 128 — the crisis breaks out** — sea outside Seafloor Cavern.
+  Camera: first pass scripted and recorded through the whole event in an
+  isolated emulator setup. Archie reacts to the weather, Maxie confronts him
+  and both depart; Steven arrives, explains the danger and leaves. The original
+  story actions and field effects are preserved, and the camera return completed
+  in the staged take. **Environment:** the recorded ocean has a conspicuous
+  patch of different-looking water around the actors. A later static comparison
+  found the pale ring around the Seafloor entrance in the original map art;
+  this does not rule out an additional animation or weather mismatch during
+  the event. See the [geometry review](story_geometry_playtest_review.md).
+  Test actual surfacing, sprite and board state, rapid advance, field effects,
+  control return, stereo and physical hardware.
 
 ## Sootopolis and the League
 
-Juan, Victory Road Wally, Sidney and the Champion sequence have staged
-emulator captures. The Elite Four entry remains open as a group because only
-Sidney was recorded; legendary sequences, other League rooms, transitions and
-branches still need review.
+Juan, Victory Road Wally, all four Elite Four introductions and the Champion
+sequence have staged emulator captures. The Elite Four entry remains open for
+room geometry, battle returns, branches and hardware review; the legendary
+sequences still need direction.
 
 - [ ] **Weather crisis and Sootopolis confrontation** — routes / Sootopolis.
-  Camera: Steven's escort scripted; legendary confrontation needs direction.
+  Camera: Steven's escort scripted. A first pass frames Groudon and Kyogre
+  together during their overworld exchange with a slow push, then returns the camera before
+  the original pan back. Both dive-side and Pokémon Center-side event bodies
+  were invoked in staged emulator tests; the push was checked on the dive-side
+  invocation. A staged save now reaches the Pokémon Center-side event through
+  the actual exit and captures the original animation and weather cycle.
+  The underwater arrival, skip and hardware still need end-to-end review.
   Environment: **assets exist** for some Sootopolis buildings;
   weather effects, legendary actors and exact viewpoints **check**. Establish
   the abnormal weather, Groudon and Kyogre, then Wallace and Steven.
 - [ ] **Cave of Origin and Sky Pillar** — Cave of Origin / Sky Pillar summit.
-  Camera: Cave of Origin and Sky Pillar Wallace dialogue scripted; original
+  Camera: Cave of Origin Wallace now has a lower dialogue shot, dolly zoom, focus cues and a staged correct-answer return. A separately staged walk through the normal cave entrance reached Wallace and recorded the opening dialogue with fog; the full conversation, alternate answers and stereo still need playtesting. Sky Pillar Wallace dialogue scripted; original
   shake and camera effects retained. Environment: **check** both interiors
   and summit. The underground-border fix is merged but needs visual review
-  on the affected Sky Pillar floors. Give Wallace's request and Rayquaza's
-  awakening distinct beats; preserve player control on the climb.
-- [ ] **Rayquaza and the aftermath** — Sootopolis. Camera: plan. Environment:
+  on the affected Sky Pillar floors. A staged summit take adds a low approach
+  and push as Rayquaza stirs, then returns after its takeoff. Verify the actual
+  summit trigger, climb, sprite visibility, stereo and hardware.
+- [ ] **Rayquaza and the aftermath** — Sootopolis. The original Rayquaza animation is retained. Environment:
   **check** crisis and restored-weather states. Give the descent, confrontation,
-  departure and leaders' reactions room to read.
+  departure and leaders' reactions room to read. A staged post-animation scenic
+  shot at the Rayquaza position showed empty water despite passing the camera
+  guard; it was discarded. Investigate actor visibility and staging before
+  replacing the original camera. Archie and Maxie now have player-triggered
+  conversation shots for their crisis reactions and their post-Rayquaza dialogue;
+  both orders retain the shared departure. First-visit aftermath conversations
+  have staged takes. A staged Maxie-second interaction returned the camera and
+  showed both leaders gone; verify the Archie-second branch, crisis-state
+  versions, facing choices, rapid advance and actual gameplay on hardware.
+  A first pass frames Groudon and Kyogre before the original Rayquaza animation;
+  both entrance event bodies were staged, with a full dive-side animation take.
+  A separately staged Pokémon Center exit now also triggers the real Rayquaza
+  event through its return to clear weather. Wallace's Waterfall thanks has a
+  staged camera pass. Test the connected event flow, all approaches, the gift,
+  stereo and hardware.
 - [x] **Juan** — Sootopolis Gym. Camera: introduction, battle return and reward
   recorded for one approach. Environment: **captured 3D** for the shown setup;
   review the puzzle state and alternate approaches.
@@ -306,7 +363,9 @@ branches still need review.
   and battle return recorded with the side angle. Environment:
   **captured 3D** for the shown approach; check the other approach and flags.
 - [ ] **Pokémon League and Elite Four** — Ever Grande / League rooms. Camera:
-  first dialogue and battle-return scripts for all four; Sidney recorded.
+  dialogue and battle-return scripts for all four; staged captures exist for
+  Sidney, Phoebe, Glacia and Drake. The captures do not establish full coverage
+  of every return and branch.
   Environment: Sidney's room **captured 3D** before the geometry merge;
   assets exist for all four rooms and their wall, lintel and dynamic-door
   fixes need fresh visual review. Check the exterior, each door and light
@@ -324,100 +383,154 @@ branches still need review.
 ## Area reveals
 
 These are separate from character scenes: a reveal introduces a place and
-returns the camera to the player. Triggers and shot ideas below are proposals,
-not implemented features. Prefer a first meaningful arrival, a skippable
+returns the camera to the player. Most triggers and shots below are proposals;
+implemented prototypes are identified in their entries. Prefer a first meaningful arrival, a skippable
 sequence and a clear return to the player's position. Check alternate entrances,
 revisits, story flags, saves and map transitions before choosing the trigger.
 Do not play a reveal over an existing event without coordinating ownership.
 
-- [ ] **Littleroot — a new home.** Trigger: first outdoor arrival after moving
-  in. Shot: a gentle look across the houses and lab, ending at the player.
-  Environment: **assets exist** for houses and lab; exact views **check**.
-- [ ] **Petalburg — the first Gym.** Trigger: first arrival from Route 101/102.
-  Shot: establish the town, then a brief static Gym composition and return.
-  Environment: Gym exterior **assets exist**; approach and full view **check**.
-- [ ] **Petalburg Woods — entering the forest.** Trigger: first entrance.
-  Shot: a restrained view along the tree-lined path, preserving the sense of
-  enclosure. Environment: story encounter **captured 3D**; entrance and
-  canopy views **check**.
-- [ ] **Rustboro — city and Devon.** Trigger: first suitable city arrival.
+Checked boxes here mark an implemented first-pass reveal with a recorded
+prototype, not final sign-off. The testing and environment notes under each
+entry remain open until verified, including on real hardware.
+
+Littleroot is intentionally omitted from the area-reveal plan: a separate
+opening cinematic may be too much. The existing moving-in story scene remains
+tracked above; reconsider a dedicated reveal only if the direction changes.
+- [x] **Petalburg — the first Gym.** First eastern-arrival prototype implemented:
+  the Mart moves gently, the Gym holds, then the camera pulls back across town.
+  A staged first-visit emulator warp showed the 3D buildings and completed the
+  camera return; connected arrival, existing Wally scenes, alternate entrances,
+  revisits, skip and hardware remain to be tested. A different first entrance
+  consumes the existing visited flag without playing the reveal.
+- [x] **Petalburg Woods — entering the forest.** A first southern-entry
+  prototype moves through the tree-lined paths and returns to the player. Its
+  staged camera path completed. Check connected entry, other approaches, the
+  researcher encounter, revisits, skip, mapping and hardware.
+- [x] **Rustboro — city and Devon.** Trigger: first southern arrival implemented.
   Shot: descending orbit, static Mart, Gym to Devon, then a flyover to the
   player. Environment: **captured 3D** for the existing prototype; other
   approaches **check**. The existing city-introduction entry above tracks this
-  same prototype; do not implement a second competing trigger.
-- [ ] **Dewford — arrival by sea.** Trigger: first arrival with Briney. Shot:
-  sea and shoreline, settle on the small town and return to the dock.
-  Environment: town building **assets exist**; boat, water and dock **check**.
-- [ ] **Granite Cave — the descent.** Trigger: first entrance or arrival at a
-  suitable opening. Shot: hold on the cave mouth or a safe interior vista.
+  same prototype; do not implement a second competing trigger. Connected-map
+  arrival, alternate entrances, revisits and skipping still need testing.
+- [x] **Dewford — arrival by sea.** A first-pass addition to Briney's existing
+  letter-delivery landing scene holds a town-and-dock view after his dialogue,
+  then returns to the player. The camera portion was staged in isolation; the
+  complete boat journey, dialogue, skip, revisits and hardware still need
+  testing. The reveal is limited to the undelivered-letter branch and may play
+  on a return trip in an older save that has not yet delivered the letter.
+- [x] **Granite Cave — the descent.** A first-entrance prototype holds on the
+  upper cave and ladder before returning to the player.
   Environment: Steven's room was captured with the voxel renderer and has two
   modelled rock clusters; its walls and remaining rocks are flat. The entrance
   and other floors also need modelling and review, including darkness states.
-  Avoid revealing areas through walls or spoiling navigation.
-- [ ] **Slateport — the harbor.** Trigger: first landfall on the beach or first
-  city entrance. Shot: coast to harbor and shipyard, ending at the player.
-  Environment: **check** beach, harbor, water, crowds and story-dependent ships.
-- [ ] **Mauville — crossroads and Gym.** Trigger: first arrival. Shot: show the
-  crossroads and a static Gym view before returning to the entrance.
-  Environment: some town buildings **assets exist**; scene and entrances **check**.
-- [ ] **Meteor Falls — waterfall and cave.** Trigger: first approach to the
-  entrance or first safe viewpoint inside. Shot: reveal the falls, then settle
-  near the player; coordinate with the story encounter. Environment: **check**
-  terrain, water, cave edges and villain-team state.
-- [ ] **Mt. Chimney — ascent and summit.** Trigger: first cable-car arrival.
-  Shot: reveal the crater and opposing teams from a safe angle, then return
-  before the encounter. Environment: **check** cable car, summit, smoke and
-  actor states; avoid exposing unloaded edges.
-- [ ] **Lavaridge — mountain town.** Trigger: first arrival from the mountain.
-  Shot: a short descending view toward town and the Gym. Environment: Gym
-  exterior **assets exist**; approach, terrain and town **check**.
-- [ ] **Fortree — city in the trees.** Trigger: first arrival from Route 119.
-  Shot: move through or above the canopy to reveal raised walkways, then return
-  to the player. Environment: **check** treehouses, bridges, canopy and depth.
-- [ ] **Lilycove — city and coastline.** Trigger: first arrival from Route 121.
-  Shot: city and Department Store, then coast/harbor, ending at the player.
-  Environment: some building **assets exist**; coastline and proposed camera
-  path **check**. Coordinate with the rival encounter near the store.
-- [ ] **Mt. Pyre — mountain of memorials.** Trigger: first view from the water
-  or first entrance; select one after scouting both. Shot: a slow, quiet reveal
-  of the mountain and approach, with a separate summit composition if the story
-  calls for it. Environment: **check** exterior, water, summit, fog and
-  memorials. Preserve the atmosphere and avoid previewing the orb theft.
-- [ ] **Mossdeep — island and Space Center.** Trigger: first arrival from the
-  sea. Shot: establish the shoreline, then the Space Center and Gym before
-  returning to the landing. Environment: shared Gym exterior **assets exist**;
-  island, Space Center, water and arrival approaches **check**.
-- [ ] **Seafloor Cavern — submerged entrance.** Trigger: first suitable approach
-  or surfacing inside. Shot: a restrained reveal of the entrance or chamber.
-  Environment: **check** underwater rendering, submarine, chamber and terrain.
-  Keep the route and Kyogre reveal for their own story beats.
-- [ ] **Sootopolis — crater city.** Trigger: first arrival, accounting for
-  underwater and airborne approaches and the weather-crisis story state. Shot:
-  reveal the crater walls and city, then descend to the player; a crisis arrival
-  may need a distinct composition coordinated with the legendary confrontation.
-  Environment: some buildings **assets exist**; crater, water, weather and
-  legendary actors **check**. Avoid playing the normal reveal over the crisis.
+  Avoid revealing areas through walls or spoiling navigation. A proposed move
+  failed clearance, so the first pass holds instead. Test the real entrance,
+  darkness, revisits, skip, story variants and hardware.
+- [x] **Slateport — the harbor.** First southern city-arrival prototype
+  implemented: the shipyard moves gently, the museum holds, then a pullback
+  reveals the harbor before returning to the player. A staged first-visit warp
+  showed the existing 3D shipyard and museum and completed the camera return.
+  This is after the beach approach, not a Briney boat-arrival sequence. Check
+  connected arrival, crowds and story-dependent ships, Scott's event, alternate
+  entrances, revisits, skip and hardware. A different first entrance consumes
+  the existing visited flag without playing the reveal.
+- [x] **Mauville — crossroads and Gym.** A first southern-arrival prototype is
+  implemented: gentle moving views of the Mart and Pokémon Center lead to a
+  Gym hold, then a continuous pullback toward the crossroads and return to the
+  player. The first-visit guard and full
+  camera return were exercised in a staged emulator warp; B skip initiated a
+  return in an earlier version, but control after skipping needs a direct check.
+  The recorded views use existing 3D assets. Test a connected arrival, alternate entrances, revisits, competing
+  events and real hardware before considering this complete. A first visit from
+  another entrance consumes the existing visited flag and does not play it.
+- [x] **Meteor Falls — waterfall and cave.** A first Route 114 entrance
+  prototype shows the waterfall, cuts wider toward the bridge, and returns to
+  the player before the Magma/Aqua encounter. Staged emulator warp and camera
+  return passed; the wider view exposes the cave's flat upper edge. Test the
+  real entrance, skip, revisits, other entrances, story variants and hardware.
+- [x] **Mt. Chimney — ascent and summit.** A first station-exit prototype
+  introduces the crater and opposing teams before returning to the player.
+  Staged emulator warp from outside the station and camera return passed. Test
+  the actual cable-car exit, post-story state, skip, revisits and hardware.
+- [x] **Lavaridge — mountain town.** A first eastern-arrival prototype moves
+  past the Mart and holds on the hot springs before returning to the player.
+  Its staged first-visit warp and return passed the emulator visibility check.
+  Close Gym angles and an additional pullback failed clearance and are not
+  enabled. Check a connected arrival, the rival event, alternate approaches,
+  revisits, skip and hardware; a different first entrance consumes the visited
+  flag without playing the reveal.
+- [x] **Fortree — city in the trees.** A first western-arrival prototype moves
+  past the Center and treehouse walkways, then returns to the player. Staged
+  camera paths completed; the close treehouse composition and bridge mapping
+  need improvement. Test the connected arrival, story state, skip and hardware.
+- [x] **Lilycove — city and coastline.** A first western-arrival prototype
+  holds on the museum, moves past the Department Store and returns to the player.
+  The staged camera paths completed. A prominent green patch in front of the
+  museum is a mapping follow-up; a distinct shoreline or harbor shot remains
+  desirable. Test connected arrival, the rival encounter, skip and hardware.
+- [x] **Mt. Pyre — mountain of memorials.** A first lower-exterior prototype
+  moves up the mountainside and returns to the player without previewing the
+  summit encounter. Its staged camera path completed; terrain mapping remains
+  rough. Check the real entry, fog, story state, revisits, skip and hardware.
+  A distinct reveal from the water remains a possible future shot.
+- [x] **Mossdeep — island and Space Center.** A prototype attached to the
+  existing first-landing event opens on the Space Center, sweeps to the Gym,
+  then cuts to the Mart and pulls out to an island-wide view before returning to
+  the player. Its scripted event and camera path were staged in the emulator;
+  the original visited-flag commands follow the reveal. Test a real arrival,
+  alternate landings, story state, skip and hardware performance; the wide view
+  also needs review of the green geometry near the Space Center and the roof
+  that enters the foreground near the Mart.
+- [x] **Seafloor Cavern — submerged entrance.** A first surface-entrance
+  prototype holds two views of the pool and chamber before returning to the
+  player. The staged camera path completed; terrain and water mapping remain
+  work to review. Test a real dive/surface arrival, the grunt, story variants,
+  skip, revisits and hardware. The underwater approach needs separate review.
+- [x] **Sootopolis — crater city.** A normal-weather first-visit prototype
+  begins at the Gym and pulls back over the city and crater walls. A staged
+  emulator warp completed the camera path and return. The normal reveal is
+  guarded against the legendary-crisis and Sky Pillar story states; those
+  arrivals need their own treatment. Check actual underwater and airborne
+  arrivals, weather variants, skip, revisits and hardware. An arrival that
+  does not match the guard consumes the existing visited flag without the reveal.
 - [ ] **Sky Pillar — tower and summit.** Trigger: first approach to the tower;
   consider a separate summit shot before Rayquaza's awakening. Shot: reveal
   the tower from the sea, then reserve the summit's focus for the story.
   Environment: floor assets exist; the merged underground-border fix needs
-  visual review. **Check** tower exterior, sea, upper floors and summit.
-- [ ] **Ever Grande — waterfall and Pokémon League.** Trigger: first arrival at
+  visual review. **Check** tower exterior, sea, upper floors and summit. An
+  isolated outside-camera trial was rejected by the visibility guard. A later
+  high-target experiment could frame the base but still cropped the tower; it
+  temporarily exceeded the normal target-height range and is not enabled.
+  A workable full-tower reveal needs further camera and exterior mapping work.
+- [x] **Ever Grande — waterfall and Pokémon League.** Trigger: first arrival at
   a viewpoint that can show the approach; consider a second reveal at the League
-  entrance after Victory Road. Shot: waterfall and island first, then a held
-  League facade and return to the player. Environment: **check** waterfall,
-  exterior, map boundaries and League approach. Treat the two arrivals as
-  separate candidates, not one presumed continuous camera path.
-- [ ] **Victory Road — final approach.** Trigger: first entrance or a suitable
-  view near the exit. Shot: a brief cavern composition that leads into Wally's
-  encounter without revealing his position too early. Environment: **check**
-  cave, lighting, terrain and story actor states.
+  entrance after Victory Road. A first-pass League reveal is implemented at the
+  upper Victory Road exit: a held facade pulls back over the gardens, then
+  returns to the player. It was staged in the emulator; its wider view still
+  crops the top of the facade, and hardware and the actual exit need testing.
+  A separate first-landing prototype shows the waterfall and upper pool. Its
+  landing event and camera path were staged; the waterfall's flat mapping and
+  actual surf arrival still need review. Treat the two arrivals separately.
+- [x] **Victory Road — final approach.** A first southern-entrance prototype
+  shows the bridge and cavern without framing Wally's later entrance. The
+  staged camera path completed; terrain and lighting remain mapping follow-ups.
+  Test the actual entrance, Wally's event, skip, revisits and hardware.
 
 For every reveal, record the exact maps and approach, one-time flag or replay
 policy, story-state variants, skip behavior, shot path, model/flat coverage,
 streaming and map-edge findings, and how gameplay control is restored. A
 missing model is an environment task; a shot that exposes a flat background
 may instead be composed differently. Evaluate scope and art needs after scouting.
+
+Port-only first-visit reservations: `FLAG_UNUSED_0x020` is used for the Meteor
+Falls Route 114 reveal, `FLAG_UNUSED_0x021` for the Mt. Chimney station-exit
+reveal, `FLAG_UNUSED_0x022` for the League approach, `FLAG_UNUSED_0x023` for
+the Dewford letter-delivery landing, `FLAG_UNUSED_0x024` for Granite Cave,
+`FLAG_UNUSED_0x025` for the southern woods, `FLAG_UNUSED_0x026` for Mt. Pyre,
+`FLAG_UNUSED_0x027` for Seafloor Cavern and `FLAG_UNUSED_0x028` for Victory Road.
+They are set before their skippable
+sequences; the original story flags remain separate. The Dewford exception for
+older saves is noted above.
 
 ## Before final sign-off
 

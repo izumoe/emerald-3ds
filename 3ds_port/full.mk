@@ -516,9 +516,10 @@ romfs/voxel/trees.rgba5551: scripts/gen_voxel_trees.py \
 # in any room - see build/buildings/interior_lint.txt.
 # verify-voxel-buildings runs the proofs alone, even when the file is
 # up to date: the release build asks for it.
-romfs/voxel/buildings.bin: scripts/gen_voxel_buildings.py scripts/voxel_building.py scripts/voxel_night.py \
-		scripts/voxel_building_specs.py scripts/voxel_bridge.py scripts/voxel_fence.py scripts/voxel_fortree.py scripts/dump_region_art.py scripts/voxel_props.py \
+romfs/voxel/buildings.bin: scripts/gen_voxel_buildings.py scripts/voxel_building.py scripts/voxel_night.py scripts/voxel_interior_meshes.py \
+		scripts/voxel_building_specs.py scripts/voxel_weather_institute.py scripts/voxel_bridge.py scripts/voxel_fence.py scripts/voxel_fortree.py scripts/voxel_cave_mouth.py scripts/voxel_pyre_entrance.py scripts/voxel_pyre_altar.py scripts/voxel_mt_chimney.py scripts/voxel_story_cave_mouth.py scripts/dump_region_art.py scripts/voxel_props.py \
 		scripts/voxel_relief_fixes.py assets/voxel/relief_fixes.json \
+		scripts/voxel_victory_bridge.py scripts/voxel_victory_1f.py scripts/voxel_victory_basements.py scripts/voxel_cave_elevation.py assets/voxel/caves/victory_b1f_bridge.json assets/voxel/caves/victory_1f_bridges.json assets/voxel/caves/victory_b1f_east.json assets/voxel/caves/victory_b2f_bridges.json assets/voxel/caves/victory_road.json \
 		scripts/gen_voxel_relief.py \
 		scripts/voxel_defect_scan.py assets/voxel/interior_lint_allow.toml \
 		$(ROOT)/data/layouts/layouts.json
@@ -529,13 +530,46 @@ romfs/voxel/buildings.bin: scripts/gen_voxel_buildings.py scripts/voxel_building
 verify-voxel-buildings:
 	"$(PYTHON)" scripts/gen_voxel_buildings.py --verify
 
+.PHONY: verify-interior-stair-flight
+verify: verify-interior-stair-flight
+verify-interior-stair-flight: romfs/voxel/buildings.bin tests/interior_stair_flight_test.py tests/interior_stair_flight_test.c
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/interior_stair_flight_test.py
+
+.PHONY: verify-aqua-weather-furniture
+verify: verify-aqua-weather-furniture
+verify-aqua-weather-furniture: romfs/voxel/buildings.bin tests/aqua_weather_furniture_test.py tests/aqua_weather_furniture_test.c
+	HOSTCC="$(HOSTCC)" "$(PYTHON)" -B tests/aqua_weather_furniture_test.py
+
+.PHONY: verify-story-geometry
+verify: verify-story-geometry
+verify-story-geometry: romfs/voxel/buildings.bin romfs/voxel/relief.bin \
+		tests/mt_chimney_machine_test.py tests/pyre_climb_test.py tests/pyre_summit_stairs_test.py tests/pyre_stair_emitter_test.py tests/pyre_markers_test.py \
+		tests/pyre_runtime_height_test.py tests/pyre_runtime_height_test.c tests/story_cave_relief_test.py tests/pyre_altar_test.py tests/sky_summit_height_test.py tests/sky_summit_height_test.c tests/shipyard_geometry_test.py \
+		tests/victory_entrance_walk_test.py tests/victory_entrance_walk_test.c tests/victory_wally_walk_test.py tests/victory_wally_walk_test.c tests/victory_1f_bridges_test.py tests/victory_1f_bridges_test.c tests/victory_basement_bridges_test.py tests/victory_basement_bridges_test.c \
+		scripts/author_story_cave_relief.py scripts/voxel_mesh_inventory.py
+	"$(PYTHON)" -B tests/mt_chimney_machine_test.py
+	"$(PYTHON)" -B tests/pyre_climb_test.py
+	"$(PYTHON)" -B tests/pyre_summit_stairs_test.py
+	"$(PYTHON)" -B tests/pyre_stair_emitter_test.py
+	"$(PYTHON)" -B tests/pyre_markers_test.py
+	"$(PYTHON)" -B tests/pyre_runtime_height_test.py
+	"$(PYTHON)" -B tests/story_cave_relief_test.py
+	"$(PYTHON)" -B tests/pyre_altar_test.py
+	"$(PYTHON)" -B tests/sky_summit_height_test.py
+	"$(PYTHON)" -B tests/shipyard_geometry_test.py
+	"$(PYTHON)" -B tests/victory_entrance_walk_test.py
+	"$(PYTHON)" -B tests/victory_wally_walk_test.py
+	"$(PYTHON)" -B tests/victory_1f_bridges_test.py
+	"$(PYTHON)" -B tests/victory_basement_bridges_test.py
+
 # Terrain relief read off the drawing: gen_voxel_relief.py explains it.
 # It leaves a building's cells to its model and reads which cells those are
 # from buildings.bin (voxel_terraces.modelled), so it comes after it: made
 # beside it, the relief depended on which of the two finished first.
 romfs/voxel/relief.bin: scripts/gen_voxel_relief.py scripts/voxel_cells.py scripts/voxel_props.py \
 		scripts/voxel_art.py scripts/voxel_building.py scripts/dump_region_art.py \
-		scripts/voxel_relief_fixes.py scripts/voxel_terraces.py assets/voxel/relief_fixes.json \
+		scripts/voxel_relief_fixes.py scripts/voxel_terraces.py scripts/voxel_landmark_stairs.py scripts/voxel_pyre_relief.py scripts/voxel_pyre_summit.py scripts/voxel_sky_pillar_summit.py scripts/voxel_pyre_climb.py scripts/voxel_mt_chimney.py assets/voxel/relief_fixes.json assets/voxel/pyre_exterior_levels.json \
+		scripts/voxel_victory_bridge.py scripts/voxel_victory_1f.py scripts/voxel_victory_basements.py scripts/voxel_cave_elevation.py assets/voxel/caves/victory_b1f_bridge.json assets/voxel/caves/victory_1f_bridges.json assets/voxel/caves/victory_b1f_east.json assets/voxel/caves/victory_b2f_bridges.json assets/voxel/caves/victory_road.json \
 		scripts/voxel_engine_view.py romfs/voxel/buildings.bin \
 		$(ROOT)/data/layouts/layouts.json
 	@mkdir -p $(@D)
@@ -685,7 +719,7 @@ check-voxel-relief:
 .PHONY: verify-voxel-relief
 verify: verify-voxel-relief
 verify-voxel-relief: build/voxel_relief_test.exe romfs/voxel/relief.bin
-	./build/voxel_relief_test.exe $$("$(PYTHON)" -c "import json; l = json.load(open('$(ROOT)/data/layouts/layouts.json'))['layouts']; ids = [e['id'] for e in l]; print(ids.index('LAYOUT_ROUTE101') + 1, ids.index('LAYOUT_ROUTE116') + 1, ids.index('LAYOUT_RUSTURF_TUNNEL') + 1, ids.index('LAYOUT_ROUTE108') + 1, ids.index('LAYOUT_LILYCOVE_CITY') + 1, ids.index('LAYOUT_ROUTE124') + 1, ids.index('LAYOUT_ROUTE126') + 1)")
+	./build/voxel_relief_test.exe $$("$(PYTHON)" -c "import json; l = json.load(open('$(ROOT)/data/layouts/layouts.json'))['layouts']; ids = [e['id'] for e in l]; print(ids.index('LAYOUT_ROUTE101') + 1, ids.index('LAYOUT_ROUTE116') + 1, ids.index('LAYOUT_RUSTURF_TUNNEL') + 1, ids.index('LAYOUT_ROUTE108') + 1, ids.index('LAYOUT_LILYCOVE_CITY') + 1, ids.index('LAYOUT_ROUTE124') + 1, ids.index('LAYOUT_ROUTE126') + 1, ids.index('LAYOUT_GRANITE_CAVE_STEVENS_ROOM') + 1)")
 
 build/voxel_relief_test.exe: tests/voxel_relief_test.c src/voxel/voxel_relief.c src/voxel/voxel_relief.h
 	@mkdir -p $(@D)
@@ -826,3 +860,9 @@ verify-voxel-director: build/voxel_director_test$(EXESUFFIX)
 	./$<
 build/voxel_director_test$(EXESUFFIX): tests/voxel_director_test.c src/voxel/voxel_director.c src/voxel/voxel_director.h src/voxel/voxel_camera.h | build
 	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Isrc/voxel tests/voxel_director_test.c src/voxel/voxel_director.c -lm -o $@
+
+.PHONY: verify-voxel-cinematic-lens
+verify-voxel-cinematic-lens: build/voxel_cinematic_lens_test$(EXESUFFIX)
+	./build/voxel_cinematic_lens_test$(EXESUFFIX)
+build/voxel_cinematic_lens_test$(EXESUFFIX): tests/voxel_cinematic_lens_test.c src/voxel/voxel_cinematic_lens.h | build
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Isrc/voxel $< -lm -o $@

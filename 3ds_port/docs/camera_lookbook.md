@@ -47,6 +47,36 @@ the complete camera move and textbox, not just the starting pose. If the
 preferred shot fails visibility checks, review the fallback in context rather
 than assuming it is the intended composition.
 
+## Readability and motivation
+
+Establish the spatial relationship before changing it: who is speaking, who
+is listening, and what changed since the last shot. Keep the speaker's face
+and silhouette readable above the dialogue box, and let the listener remain
+recognizable. Maintain screen direction across cuts unless the movement makes
+the change clear. For groups, choose the pair that carries the current line;
+check that a third actor and the surroundings are not accidentally hidden.
+
+Treat a calm held composition, a following move and a dramatic orbit as
+choices with different purposes. Keep orbits where a turn or reveal earns
+them, and use a straight push when emphasis is needed without changing the
+characters' screen relationship. A shot may stay still while actors enter,
+leave or react. Duration should fit the words and be interruptible; the long
+starter and Pokédex drifts are intentional, not a default for other dialogue.
+
+Check the actual sprite frame and contact with the ground at the beginning,
+middle and end of a shot. Large side angles can be useful when they reveal
+better directional artwork or separate silhouettes, but inspect the art and
+the set rather than treating any angle as universally safe. Recheck shots
+after changes to character anchors, terrain, or models.
+
+With depth of field enabled, check that the speaker and listener stay clear
+and that foreground blur does not smear across them. The current effect focuses
+at the camera aim by default; scripts can pull focus to an actor. The blur
+band is broad, so speakers near the same depth may not separate visibly.
+The renderer does not provide general per-character key lights. Do not assume
+focus can rescue an unreadable shot. Test at handheld scale, with the text
+box, at both low and high blur and with stereo on hardware when available.
+
 ## Shot cards
 
 ### Establishing wide → close conversation
@@ -178,6 +208,12 @@ Plan a small sequence of distinct beats: descending establishing orbit → stati
 landmark → second landmark → travelling view → player. Link destinations with
 deliberate changes in anchor, height and angle. Let some shots remain still.
 
+Another useful ordering is to hold on a few distinctive buildings first, then
+finish with a wide or sweeping view that puts them in context before returning
+to the player. A continuous pullback from the last landmark can make that wide
+view feel like a reveal. Choose the landmarks and order for the place; this is an option,
+not a required formula for every introduction.
+
 **Check:** map streaming, exposed map edges, buildings crossing the view, and
 whether the final return makes the player's position clear. Scenic commands
 use different distance and angle conventions from actor commands; see below.
@@ -213,7 +249,8 @@ A standalone conversation preview does not exercise this boundary.
   heading 30–150, with 90 as the front view. Heading 145 gives a -55° yaw;
   heading 35 gives +55°.
 - Scenic shots use `camera_scene`, `camera_anchor` and `camera_view`. Scenic
-  distance is 50–180%; pitch and yaw are absolute angles. Do not copy actor
+  distance is 50–300%; pitch and yaw are absolute angles. Check streaming,
+  map edges and hardware performance at wider distances. Do not copy actor
   pitch or orbit heading numbers directly into a scenic view.
 - `camera_offset` uses sixteenths of a tile. Selecting a pair or scenic anchor
   resets the offset; selecting a pair also disables follow. Set them again when

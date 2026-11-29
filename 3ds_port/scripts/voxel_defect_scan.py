@@ -338,11 +338,16 @@ def scan_piece(m, lint, flags):
         """Not the piece's own: empty, or the room round it - but for a
         table's post, whose sides are its own front, narrow foot and all,
         and a frame's holes, seen through from behind as from before."""
+        texture_v = v
+        for start, end, offset in lint.get("texture_bands", ()):
+            if start <= v < end:
+                v -= offset
+                break
         if any(within(r, u, v) for r in posts):
             return False
-        if art_px[u, v][3] < 128 and lint.get("through"):
+        if art_px[u, texture_v][3] < 128 and lint.get("through"):
             return False
-        if art_px[u, v][3] < 128 or (u, v) in bleed:
+        if art_px[u, texture_v][3] < 128 or (u, v) in bleed:
             return True
         if within(side, u, v):
             return (u, v) in side_foreign
@@ -573,7 +578,7 @@ def main():
                 for i in range(w):
                     taken.add((px + i, py + j))
                     if gm != g.OWN_GROUND:
-                        override[(px + i, py + j)] = gm
+                        override[(px + i, py + j)] = None if gm == g.NO_GROUND else gm
             placements.append((m, px, py))
     ground = ground_colours(layout, taken)
     report, placed, scanned = [], [], {}

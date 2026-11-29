@@ -12,6 +12,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "voxel_mesh_builder.h"
@@ -33,6 +34,14 @@
 #define SHADE_NORTH 0.50f
 #define SHADE_WEST  0.65f
 #define SHADE_EAST  0.55f
+
+/* gMapLayouts entry for Mt. Pyre summit; validated against layouts.json by
+ * the summit stair test. */
+#define MT_PYRE_SUMMIT_LAYOUT_ID 303
+/* The two cave stair drawings below have four two-pixel highlights. These
+ * layout IDs and tile IDs are checked against the prepared map data. */
+#define RUSTURF_TUNNEL_LAYOUT_ID 129
+#define GRANITE_CAVE_B2F_LAYOUT_ID 134
 
 /*
  * Solid furniture parts barely vary with facing. The shades above are meant
@@ -759,17 +768,144 @@ static void EmitRunOn(VoxelBuilder *b, const VoxelMapInstance *inst, int x, int 
  * diagonals where it is a polygon (VoxelRelief_CutDiagonals). */
 static void EmitReliefUV(VoxelBuilder *b, int x, int y, const int16_t *g, const int16_t *s,
                          float u0, float v0, float u1, float v1,
-                         bool onFloor, int floor, const uint8_t *rows);
+                         bool onFloor, int floor, const uint8_t *rows, const float *rockUV);
 
 static void EmitRelief(VoxelBuilder *b, int x, int y, const int16_t *g, const int16_t *s,
-                       int artY, int metatile, bool onFloor, int floor, const uint8_t *rows)
+                       int artY, int metatile, bool onFloor, int floor, const uint8_t *rows, int rockTile)
 {
-    float u0, v0, u1, v1;
+    float u0, v0, u1, v1, rock[4];
+    const float *rockUV = NULL;
 
     if (metatile >= 0 ? !MetatileUV(b, metatile, &u0, &v0, &u1, &v1)
                       : !VoxelMesh_TileUV(b, x, artY, &u0, &v0, &u1, &v1))
         return;
-    EmitReliefUV(b, x, y, g, s, u0, v0, u1, v1, onFloor, floor, rows);
+    if (rockTile >= 0 && MetatileUV(b, rockTile, &rock[0], &rock[1], &rock[2], &rock[3]))
+        rockUV = rock;
+    EmitReliefUV(b, x, y, g, s, u0, v0, u1, v1, onFloor, floor, rows, rockUV);
+}
+
+/* Authored stair cells use the smooth relief lattice for movement. Treads
+ * sit halfway along their height intervals; independent depth lattices open
+ * space for them between terraces. */
+static float StairEdge(const int16_t *v, int side, int strip)
+{
+    int row = strip / 2;
+    float frac = (strip & 1) ? 0.5f : 0.0f;
+    if (row >= VOXEL_RELIEF_SIDE - 1)
+        return v[(VOXEL_RELIEF_SIDE - 1) * VOXEL_RELIEF_SIDE + side] / 16.0f;
+    return (v[row * VOXEL_RELIEF_SIDE + side] * (1.0f - frac)
+          + v[(row + 1) * VOXEL_RELIEF_SIDE + side] * frac) / 16.0f;
+}
+
+static bool StairNeighbor(const VoxelMapInstance *inst, int x, int y)
+{
+    float foot;
+    int ground, wall;
+    unsigned sides = 0;
+    return VoxelRelief_Cut(inst, x, y, &foot, &ground, &wall, &sides) != -1
+        && (sides & VOXEL_RELIEF_STEPS) != 0;
+}
+
+static void EmitStairSide(VoxelBuilder *b, const VoxelVertex *a,
+                          const VoxelVertex *c, const VoxelVertex *d)
+{
+#if CTR_VOXEL_LIGHTING
+    if (b->lighting)
+    {
+        VoxelLighting_Tri(b, a, c, d);
+        return;
+    }
+#endif
+    VoxelBuilder_Tri(b, a, c, d);
+}
+
+static void EmitStaircase(VoxelBuilder *b, const VoxelMapInstance *inst, int x, int y,
+                          const int16_t *g, const int16_t *s,
+                          float u0, float v0, float u1, float v1)
+{
+    bool left = !StairNeighbor(inst, x - 1, y), right = !StairNeighbor(inst, x + 1, y);
+    bool north = StairNeighbor(inst, x, y - 1), south = StairNeighbor(inst, x, y + 1);
+    const int16_t *above = north ? VoxelRelief_Cell(inst, x, y - 1) : NULL;
+    /* The summit drawing has two light/dark steps per metatile. Sampling the
+     * whole stripe on every face makes the physical steps look like a ramp.
+     * Sample its light stone on the tread and its medium stone on the riser.
+     * Keep four shallow treads so walking sprites stay close to the surface;
+     * other maps keep their own authored stair textures. */
+    bool pyre = inst->layoutId == MT_PYRE_SUMMIT_LAYOUT_ID;
+    bool caveStair = (inst->layoutId == RUSTURF_TUNNEL_LAYOUT_ID
+                       && VoxelWorld_GetMetatileId(x, y) == 0x21f)
+                  || (inst->layoutId == GRANITE_CAVE_B2F_LAYOUT_ID
+                       && VoxelWorld_GetMetatileId(x, y) == 0x204);
+    const int steps = 4, span = 2;
+    b->artShaded = true;
+    for (int k = 0; k < steps; ++k)
+    {
+        int a = span * k, c = a + span;
+        int artStep = k % 2;
+        float va = v0 + (v1 - v0) * (pyre ? (8.0f*artStep + 0.5f)/16.0f : (float)k/steps);
+        float vb = v0 + (v1 - v0) * (pyre ? (8.0f*artStep + 4.0f)/16.0f : (float)(k+1)/steps);
+        float ra = pyre ? v0 + (v1-v0) * (8.0f*artStep + 0.5f)/16.0f : va;
+        float rb = pyre ? v0 + (v1-v0) * (8.0f*artStep + 1.5f)/16.0f : vb;
+        if (caveStair)
+        {
+            /* Each four-pixel stripe represents one step. Use the two
+             * highlighted rows on its tread and the two dark rows on its
+             * riser, instead of painting the whole stripe twice. */
+            va = v0 + (v1 - v0) * (4.0f*k + 0.5f) / 16.0f;
+            vb = v0 + (v1 - v0) * (4.0f*k + 1.5f) / 16.0f;
+            ra = v0 + (v1 - v0) * (4.0f*k + 2.5f) / 16.0f;
+            rb = v0 + (v1 - v0) * (4.0f*k + 3.5f) / 16.0f;
+        }
+        float hl0 = StairEdge(g, 0, a), hr0 = StairEdge(g, 4, a);
+        float hl1 = StairEdge(g, 0, c), hr1 = StairEdge(g, 4, c);
+        float hl = (hl0 + hl1) * .5f, hr = (hr0 + hr1) * .5f;
+        float prevl = k ? (StairEdge(g, 0, a - span) + hl0) * .5f
+                        : above ? (StairEdge(above, 0, 8 - span) + hl0) * .5f : hl0;
+        float prevr = k ? (StairEdge(g, 4, a - span) + hr0) * .5f
+                        : above ? (StairEdge(above, 4, 8 - span) + hr0) * .5f : hr0;
+        float zl0 = y + (float)k / steps + StairEdge(s, 0, a);
+        float zr0 = y + (float)k / steps + StairEdge(s, 4, a);
+        float zl1 = y + (float)(k + 1) / steps + StairEdge(s, 0, c);
+        float zr1 = y + (float)(k + 1) / steps + StairEdge(s, 4, c);
+
+        VoxelBuilder_Quad(b, &(VoxelVertex){x, hl, zl0, u0, va, SHADE_TOP},
+                          &(VoxelVertex){x + 1, hr, zr0, u1, va, SHADE_TOP},
+                          &(VoxelVertex){x + 1, hr, zr1, u1, vb, SHADE_TOP},
+                          &(VoxelVertex){x, hl, zl1, u0, vb, SHADE_TOP});
+        if (prevl != hl || prevr != hr)
+            VoxelBuilder_Quad(b, &(VoxelVertex){x, hl, zl0, u0, rb, SHADE_TOP},
+                              &(VoxelVertex){x + 1, hr, zr0, u1, rb, SHADE_TOP},
+                              &(VoxelVertex){x + 1, prevr, zr0, u1, ra, SHADE_TOP},
+                              &(VoxelVertex){x, prevl, zl0, u0, ra, SHADE_TOP});
+        if (k == steps - 1 && !south && (hl != hl1 || hr != hr1))
+            VoxelBuilder_Quad(b, &(VoxelVertex){x, hl1, zl1, u0, rb, SHADE_TOP},
+                              &(VoxelVertex){x + 1, hr1, zr1, u1, rb, SHADE_TOP},
+                              &(VoxelVertex){x + 1, hr, zr1, u1, ra, SHADE_TOP},
+                              &(VoxelVertex){x, hl, zl1, u0, ra, SHADE_TOP});
+        /* Close the little wedge between a stepped edge and the smooth
+         * neighbouring rail or rock. Adjacent stair cells share the edge. */
+        if (left && hl0 != hl1)
+        {
+            float u = u0 + (u1 - u0) / 32.0f;
+            EmitStairSide(b, &(VoxelVertex){x, hl0, zl0, u, va, SHADE_TOP},
+                          &(VoxelVertex){x, hl, zl0, u, vb, SHADE_TOP},
+                          &(VoxelVertex){x, hl, (zl0+zl1)*.5f, u, vb, SHADE_TOP});
+            EmitStairSide(b, &(VoxelVertex){x, hl, (zl0+zl1)*.5f, u, va, SHADE_TOP},
+                          &(VoxelVertex){x, hl, zl1, u, va, SHADE_TOP},
+                          &(VoxelVertex){x, hl1, zl1, u, vb, SHADE_TOP});
+        }
+        if (right && hr0 != hr1)
+        {
+            float u = u1 - (u1 - u0) / 32.0f;
+            EmitStairSide(b, &(VoxelVertex){x + 1, hr0, zr0, u, va, SHADE_TOP},
+                          &(VoxelVertex){x + 1, hr, (zr0+zr1)*.5f, u, vb, SHADE_TOP},
+                          &(VoxelVertex){x + 1, hr, zr0, u, vb, SHADE_TOP});
+            EmitStairSide(b, &(VoxelVertex){x + 1, hr, (zr0+zr1)*.5f, u, va, SHADE_TOP},
+                          &(VoxelVertex){x + 1, hr1, zr1, u, vb, SHADE_TOP},
+                          &(VoxelVertex){x + 1, hr, zr1, u, va, SHADE_TOP});
+        }
+    }
+    b->artShaded = false;
 }
 
 /* A tree's cell on a slope (voxel_tree.c): the trunk's ground, drawn from
@@ -779,7 +915,7 @@ void VoxelMesh_ReliefGround(VoxelBuilder *b, const VoxelMapInstance *inst, int x
                             float u0, float v0, float u1, float v1)
 {
     EmitReliefUV(b, x, y, VoxelRelief_Cell(inst, x, y), VoxelRelief_Depth(inst, x, y),
-                 u0, v0, u1, v1, false, 0, NULL);
+                 u0, v0, u1, v1, false, 0, NULL, NULL);
 }
 
 /* Is a tree's cell drawn as the rock its cut record names (`wall` with
@@ -850,7 +986,7 @@ static bool SpanDrawn(unsigned drawn, int i0, int j0, int wa, int wc)
 static void EmitReliefSpan(VoxelBuilder *b, int x, int y, const int16_t *g, const int16_t *s,
                            float u0, float v0, float u1, float v1, const float *face,
                            int i0, int j0, int wa, int wc, bool onFloor, int floor,
-                           const uint8_t *rows, const CutDiagonals *cut)
+                           const uint8_t *rows, const CutDiagonals *cut, const float *rock)
 {
     const int n = VOXEL_RELIEF_SIDE - 1;
     static const int di[4] = { 0, 1, 1, 0 }, dj[4] = { 0, 0, 1, 1 };
@@ -858,6 +994,24 @@ static void EmitReliefSpan(VoxelBuilder *b, int x, int y, const int16_t *g, cons
     float raise = 0.0f, px[4][2];
 
     bool one = wa == 1 && wc == 1;
+    int lo = INT16_MAX, hi = INT16_MIN;
+    float base = 0.0f;
+    bool rocky = false;
+
+    if (rock != NULL)
+    {
+        for (int j = j0; j <= j0 + wc; ++j)
+            for (int i = i0; i <= i0 + wa; ++i)
+            {
+                int h = g[j * VOXEL_RELIEF_SIDE + i];
+                if (h < lo) lo = h;
+                if (h > hi) hi = h;
+            }
+        base = floorf(lo / 16.0f) * 16.0f;
+        /* Keep a riser in one texture tile. Gentle slopes and spans crossing
+         * a tile-height boundary retain their original ground artwork. */
+        rocky = hi - lo >= 12 && hi <= base + 16.0f;
+    }
 
     if (one && onFloor && OnFloor(g, i0, j0, floor))
     {
@@ -876,6 +1030,17 @@ static void EmitReliefSpan(VoxelBuilder *b, int x, int y, const int16_t *g, cons
         p[k] = (VoxelVertex){ x + a / (float)n, g[at] / 16.0f + raise, y + c / (float)n + s[at] / 16.0f,
                               u0 + (u1 - u0) * a / n, v0 + (v1 - v0) * c / n,
                               face != NULL ? face[at] : SHADE_TOP };
+        if (rocky)
+        {
+            /* Sample inside the atlas slot: the boundary belongs to its
+             * neighbour, and sampling it made a coloured seam on the rock. */
+            bool slopeX = abs(g[j0 * VOXEL_RELIEF_SIDE + i0 + wa] - g[j0 * VOXEL_RELIEF_SIDE + i0])
+                        > abs(g[(j0 + wc) * VOXEL_RELIEF_SIDE + i0] - g[j0 * VOXEL_RELIEF_SIDE + i0]);
+            float tu = fminf(0.96875f, fmaxf(0.03125f, (float)(slopeX ? c : a) / n));
+            float tv = fminf(0.96875f, fmaxf(0.03125f, (g[at] - base) / 16.0f));
+            p[k].u = rock[0] + (rock[2] - rock[0]) * tu;
+            p[k].v = rock[3] + (rock[1] - rock[3]) * tv;
+        }
         px[k][0] = 16.0f * a / n;
         px[k][1] = 16.0f * c / n;
     }
@@ -897,7 +1062,7 @@ static void EmitReliefSpan(VoxelBuilder *b, int x, int y, const int16_t *g, cons
 
 static void EmitReliefUV(VoxelBuilder *b, int x, int y, const int16_t *g, const int16_t *s,
                          float u0, float v0, float u1, float v1,
-                         bool onFloor, int floor, const uint8_t *rows)
+                         bool onFloor, int floor, const uint8_t *rows, const float *rockUV)
 {
     const int n = VOXEL_RELIEF_SIDE - 1;
     CutDiagonals cut;
@@ -1013,7 +1178,7 @@ static void EmitReliefUV(VoxelBuilder *b, int x, int y, const int16_t *g, const 
                     for (int i = i0; i < i0 + wa; ++i)
                         drawn |= 1u << (j * n + i);
                 EmitReliefSpan(b, x, y, g, s, u0, v0, u1, v1, faces, i0, j0, wa, wc,
-                               onFloor, floor, rows, &cut);
+                               onFloor, floor, rows, &cut, rockUV);
             }
     }
     b->vertexFace = false;
@@ -1981,12 +2146,134 @@ static void EmitTreeStep(VoxelBuilder *b, const VoxelMapInstance *inst, int x, i
     /* on the rock: the rock's drawing on its relief, the tree pass's
      * ground left out (VoxelMesh_TreeOnRock) */
     if (VoxelMesh_TreeOnRock(inst, x, y) && MetatileUV(b, wall, &u0, &v0, &u1, &v1))
-        EmitReliefUV(b, x, y, relief, VoxelRelief_Depth(inst, x, y), u0, v0, u1, v1, false, 0, NULL);
+        EmitReliefUV(b, x, y, relief, VoxelRelief_Depth(inst, x, y), u0, v0, u1, v1, false, 0, NULL, NULL);
     if (wall >= 0)
         EmitCliffWalls(b, inst, x, y, relief, VoxelRelief_Depth(inst, x, y), wall, -1, y, sides, false);
 }
 
 /* One row of the ground pass over [x0,x1), already clipped to the instance. */
+/* A small solid timber, sampled from the original ladder art. */
+static void GraniteLadderBox(VoxelBuilder *b, float x0, float x1, float h0, float h1,
+                             float z0, float z1, float u, float v, float tilt)
+{
+    float back0=z0-tilt*h0, front0=z1-tilt*h0;
+    float back1=z0-tilt*h1, front1=z1-tilt*h1;
+    VoxelBuilder_Quad(b, &(VoxelVertex){x0,h0,front0,u,v,SHADE_SOUTH},
+                         &(VoxelVertex){x1,h0,front0,u,v,SHADE_SOUTH},
+                         &(VoxelVertex){x1,h1,front1,u,v,SHADE_SOUTH},
+                         &(VoxelVertex){x0,h1,front1,u,v,SHADE_SOUTH});
+    VoxelBuilder_Quad(b, &(VoxelVertex){x1,h0,back0,u,v,SHADE_NORTH},
+                         &(VoxelVertex){x0,h0,back0,u,v,SHADE_NORTH},
+                         &(VoxelVertex){x0,h1,back1,u,v,SHADE_NORTH},
+                         &(VoxelVertex){x1,h1,back1,u,v,SHADE_NORTH});
+    VoxelBuilder_Quad(b, &(VoxelVertex){x0,h0,back0,u,v,SHADE_WEST},
+                         &(VoxelVertex){x0,h0,front0,u,v,SHADE_WEST},
+                         &(VoxelVertex){x0,h1,front1,u,v,SHADE_WEST},
+                         &(VoxelVertex){x0,h1,back1,u,v,SHADE_WEST});
+    VoxelBuilder_Quad(b, &(VoxelVertex){x1,h0,front0,u,v,SHADE_EAST},
+                         &(VoxelVertex){x1,h0,back0,u,v,SHADE_EAST},
+                         &(VoxelVertex){x1,h1,back1,u,v,SHADE_EAST},
+                         &(VoxelVertex){x1,h1,front1,u,v,SHADE_EAST});
+    VoxelBuilder_Quad(b, &(VoxelVertex){x0,h1,back1,u,v,SHADE_TOP},
+                         &(VoxelVertex){x1,h1,back1,u,v,SHADE_TOP},
+                         &(VoxelVertex){x1,h1,front1,u,v,SHADE_TOP},
+                         &(VoxelVertex){x0,h1,front1,u,v,SHADE_TOP});
+}
+
+/* One piece of the original tile's rim, at ground level. */
+static void GraniteLadderRim(VoxelBuilder *b, int x, int y, float xa, float za,
+                              float xb, float zb, float u0, float v0, float u1, float v1)
+{
+    float ua = u0 + (u1-u0)*xa, ub = u0 + (u1-u0)*xb;
+    float va = v0 + (v1-v0)*za, vb = v0 + (v1-v0)*zb;
+    VoxelBuilder_Quad(b, &(VoxelVertex){x+xa,0,y+za,ua,va,SHADE_TOP},
+                         &(VoxelVertex){x+xb,0,y+za,ub,va,SHADE_TOP},
+                         &(VoxelVertex){x+xb,0,y+zb,ub,vb,SHADE_TOP},
+                         &(VoxelVertex){x+xa,0,y+zb,ua,vb,SHADE_TOP});
+}
+
+/* Granite's ladder warp drawings are flat 16px tiles. Downward ladders hang
+ * from the far lip of a shaft; upward ladders stand over the cave floor.
+ * Only geometry changes: the original tiles and warp events remain intact. */
+static bool EmitGraniteLadder(VoxelBuilder *b, const VoxelMapInstance *inst, int x, int y)
+{
+    float u0, v0, u1, v1, gu0, gv0, gu1, gv1, woodU, woodV, rungU, rungV;
+    int tile;
+    if (inst->layoutId < 132 || inst->layoutId > 134) /* Granite 1F, B1F, B2F */
+        return false;
+    tile = VoxelWorld_GetMetatileId(x, y);
+    if (tile != 0x23d && tile != 0x23e && tile != 0x23f)
+        return false;
+    if (!VoxelMesh_TileUV(b, x, y, &u0, &v0, &u1, &v1))
+        return true;
+    if (tile != 0x23f && !MetatileUV(b, tile == 0x23d ? 0x201 : 0x211,
+                                     &gu0, &gv0, &gu1, &gv1))
+        return false;
+    woodU = u0 + (u1-u0)*(3.5f/16.0f); woodV = v0 + (v1-v0)*(3.5f/16.0f);
+    rungU = u0 + (u1-u0)*(5.5f/16.0f); rungV = v0 + (v1-v0)*(4.5f/16.0f);
+    b->lift = VoxelRelief_CellLift(inst, x, y);
+    b->shift = VoxelRelief_CellShift(inst, x, y);
+    if (tile != 0x23f)
+    {
+        VoxelMesh_Top(b, x, y, 0, 0, gu0, gv0, gu1, gv1, SHADE_TOP);
+        GraniteLadderBox(b,x+.21f,x+.29f,0,.88f,y+.48f,y+.57f,woodU,woodV,.20f);
+        GraniteLadderBox(b,x+.71f,x+.79f,0,.88f,y+.48f,y+.57f,woodU,woodV,.20f);
+        for (int i=0;i<4;++i)
+        {
+            float h=.13f+.17f*i;
+            GraniteLadderBox(b,x+.25f,x+.75f,h,h+.045f,y+.48f,y+.57f,rungU,rungV,.20f);
+        }
+    }
+    else
+    {
+        const float a=.1875f, c=.8125f, n=.125f, s=.875f, d=-.65f;
+        float darkU = u0 + (u1-u0)*(5.5f/16.0f);
+        float darkV = v0 + (v1-v0)*(1.5f/16.0f);
+        float rockU = u0 + (u1-u0)*(2.5f/16.0f);
+        float rockV = v0 + (v1-v0)*(.5f/16.0f);
+        GraniteLadderRim(b,x,y,0,0,1,n,u0,v0,u1,v1);
+        GraniteLadderRim(b,x,y,0,s,1,1,u0,v0,u1,v1);
+        GraniteLadderRim(b,x,y,0,n,a,s,u0,v0,u1,v1);
+        GraniteLadderRim(b,x,y,c,n,1,s,u0,v0,u1,v1);
+        VoxelBuilder_Quad(b, &(VoxelVertex){x+a,d,y+n,darkU,darkV,SHADE_TOP},
+                             &(VoxelVertex){x+c,d,y+n,darkU,darkV,SHADE_TOP},
+                             &(VoxelVertex){x+c,d,y+s,darkU,darkV,SHADE_TOP},
+                             &(VoxelVertex){x+a,d,y+s,darkU,darkV,SHADE_TOP});
+        VoxelBuilder_Quad(b, &(VoxelVertex){x+a,d,y+n,rockU,rockV,SHADE_NORTH},
+                             &(VoxelVertex){x+c,d,y+n,rockU,rockV,SHADE_NORTH},
+                             &(VoxelVertex){x+c,0,y+n,rockU,rockV,SHADE_NORTH},
+                             &(VoxelVertex){x+a,0,y+n,rockU,rockV,SHADE_NORTH});
+        VoxelBuilder_Quad(b, &(VoxelVertex){x+c,d,y+s,rockU,rockV,SHADE_SOUTH},
+                             &(VoxelVertex){x+a,d,y+s,rockU,rockV,SHADE_SOUTH},
+                             &(VoxelVertex){x+a,0,y+s,rockU,rockV,SHADE_SOUTH},
+                             &(VoxelVertex){x+c,0,y+s,rockU,rockV,SHADE_SOUTH});
+        VoxelBuilder_Quad(b, &(VoxelVertex){x+a,d,y+s,rockU,rockV,SHADE_WEST},
+                             &(VoxelVertex){x+a,d,y+n,rockU,rockV,SHADE_WEST},
+                             &(VoxelVertex){x+a,0,y+n,rockU,rockV,SHADE_WEST},
+                             &(VoxelVertex){x+a,0,y+s,rockU,rockV,SHADE_WEST});
+        VoxelBuilder_Quad(b, &(VoxelVertex){x+c,d,y+n,rockU,rockV,SHADE_EAST},
+                             &(VoxelVertex){x+c,d,y+s,rockU,rockV,SHADE_EAST},
+                             &(VoxelVertex){x+c,0,y+s,rockU,rockV,SHADE_EAST},
+                             &(VoxelVertex){x+c,0,y+n,rockU,rockV,SHADE_EAST});
+        /* The rails lean against the north lip and continue down the inside
+         * wall. Their short ends sit on the rim instead of spanning the hole. */
+        for (int i=0;i<2;++i)
+        {
+            float l=x+.23f+i*.46f, r=l+.08f;
+            GraniteLadderBox(b,l,r,-.58f,.08f,y+.135f,y+.195f,woodU,woodV,.15f);
+            GraniteLadderBox(b,l,r,0,.04f,y+.045f,y+.16f,woodU,woodV,0);
+        }
+        for (int i=0;i<3;++i)
+        {
+            float h=-.48f+.18f*i;
+            GraniteLadderBox(b,x+.27f,x+.73f,h,h+.035f,y+.135f,y+.205f,rungU,rungV,.15f);
+        }
+    }
+    b->lift = 0;
+    b->shift = 0;
+    return true;
+}
+
 void VoxelMesh_EmitGroundRow(VoxelBuilder *builder, const VoxelMapInstance *inst,
                              int x0, int x1, int y)
 {
@@ -2009,6 +2296,8 @@ void VoxelMesh_EmitGroundRow(VoxelBuilder *builder, const VoxelMapInstance *inst
             continue;
         }
         if (shape == VOXEL_SHAPE_VOID)
+            continue;
+        if (EmitGraniteLadder(builder, inst, x, y))
             continue;
         /* A lifted cell lays its own drawing on its relief. A slope - rock,
          * stairs - is nothing but that; a level lifted cell still carries
@@ -2053,6 +2342,13 @@ void VoxelMesh_EmitGroundRow(VoxelBuilder *builder, const VoxelMapInstance *inst
                 unsigned sides = 0xFF;
                 const uint8_t *cutRows = NULL;
                 int cut = sign ? -1 : VoxelRelief_Cut(inst, x, y, &foot, &ground, &wall, &sides);
+                if (sides & VOXEL_RELIEF_STEPS)
+                {
+                    if (VoxelMesh_TileUV(builder, x, y, &u0, &v0, &u1, &v1))
+                        EmitStaircase(builder, inst, x, y, relief, VoxelRelief_Depth(inst, x, y),
+                                      u0, v0, u1, v1);
+                    continue;
+                }
                 /* the ground behind its back, for its north face (not a
                  * band going on under it, a deck, a canopy) */
                 const int back = cut != -1 && !(sides & (VOXEL_RELIEF_GOES_ON | VOXEL_RELIEF_GOES_ON_SOUTH
@@ -2062,6 +2358,26 @@ void VoxelMesh_EmitGroundRow(VoxelBuilder *builder, const VoxelMapInstance *inst
                 /* a back's wall stands only behind a whole top: a cut tile's
                  * cleared pixels showed it through as teeth (EmitNorthFace) */
                 const bool backStands = cut == VOXEL_RELIEF_NO_VARIANT;
+
+                if (sides & VOXEL_RELIEF_DOOR_CARD)
+                {
+                    /* The original two tiles paint a cave opening on the
+                     * ground. Keep ordinary ground there and stand the two
+                     * pieces at the same depth, above the entrance instead. */
+                    bool lower = (sides & 1u) != 0;
+                    float z = (float)y + (lower ? 0.0f : 1.0f);
+                    float bottom = lower ? 0.0f : 1.0f;
+                    if (ground >= 0)
+                        EmitRelief(builder, x, y, relief, VoxelRelief_Depth(inst, x, y), y, ground,
+                                   false, 0, NULL, -1);
+                    if (wall >= 0 && MetatileUV(builder, wall, &u0, &v0, &u1, &v1))
+                        VoxelBuilder_Quad(builder,
+                            &(VoxelVertex){x,       bottom + 1.0f, z, u0, v0, SHADE_TOP},
+                            &(VoxelVertex){x + 1.f, bottom + 1.0f, z, u1, v0, SHADE_TOP},
+                            &(VoxelVertex){x + 1.f, bottom,        z, u1, v1, SHADE_TOP},
+                            &(VoxelVertex){x,       bottom,        z, u0, v1, SHADE_TOP});
+                    continue;
+                }
 
                 /* that ground: the one matched to the drawing round the sign
                  * (the cell south of it without one) */
@@ -2146,7 +2462,7 @@ void VoxelMesh_EmitGroundRow(VoxelBuilder *builder, const VoxelMapInstance *inst
                         builder->lift = -1.0f / 16.0f;
                         builder->shift = builder->lift;
                         EmitRelief(builder, x, y, north, VoxelRelief_Depth(inst, x, from), from, nart,
-                                   false, 0, nrows);
+                                   false, 0, nrows, -1);
                         builder->lift = 0.0f;
                         builder->shift = 0.0f;
                     }
@@ -2258,15 +2574,16 @@ void VoxelMesh_EmitGroundRow(VoxelBuilder *builder, const VoxelMapInstance *inst
                         builder->lift = -1.0f / 16.0f;
                         builder->shift = 0.0f;
                         EmitRelief(builder, x, y, relief, VoxelRelief_Depth(inst, x, y), y, plate,
-                                   false, 0, NULL);
+                                   false, 0, NULL, -1);
                         builder->lift = 0.0f;
                         builder->shift = 0.0f;
                     }
                     art = canopy;
                 }
                 EmitRelief(builder, x, y, relief, VoxelRelief_Depth(inst, x, y),
-                           sign ? y + 1 : y, art, cut >= 0, (int)lroundf(foot * 16.0f), cutRows);
-                if (wall >= 0)
+                           sign ? y + 1 : y, art, cut >= 0, (int)lroundf(foot * 16.0f), cutRows,
+                           (sides & VOXEL_RELIEF_SHELF_MATERIAL) ? wall : -1);
+                if (wall >= 0 && !(sides & VOXEL_RELIEF_SHELF_MATERIAL))
                     EmitCliffWalls(builder, inst, x, y, relief, VoxelRelief_Depth(inst, x, y), wall,
                                    art, sign ? y + 1 : y, sides, back >= 0 && backStands);
                 if (back >= 0)
@@ -2308,7 +2625,8 @@ void VoxelMesh_EmitGroundRow(VoxelBuilder *builder, const VoxelMapInstance *inst
 
             if (VoxelBuildings_CellAt(inst, x, y, &ground, NULL))
             {
-                bool drawn = MetatileUV(builder, ground, &u0, &v0, &u1, &v1);
+                bool drawn = ground != (int)VOXEL_BUILDINGS_NO_GROUND
+                          && MetatileUV(builder, ground, &u0, &v0, &u1, &v1);
 
                 /* A ground variant the atlas has no slot for (a full atlas)
                  * gives way to the cell's whole drawing: never a hole. */
@@ -2330,16 +2648,14 @@ void VoxelMesh_EmitGroundRow(VoxelBuilder *builder, const VoxelMapInstance *inst
                 /* a signpost in the model's cells stands in front of it
                  * (Lavaridge's gym sign on the gym's corner: the model is
                  * drawn without it); on a bridge it stands on its deck,
-                 * lifted and moved south by the deck's height as its
-                 * drawing is */
+                 * lifted and shifted by the deck's own transform */
                 if (VoxelSign_IsCell(inst, x, y))
                 {
-                    float deck = 0.0f;
+                    float deck = 0.0f, deckShift = 0.0f;
 
-                    if (!VoxelBuildings_DeckAt(inst, x + 0.5f, y + 0.5f, 0, &deck))
-                        deck = 0.0f;
+                    VoxelBuildings_DeckTransformAt(inst, x + 0.5f, y + 0.5f, 0, &deck, &deckShift);
                     builder->lift = VoxelRelief_CellLift(inst, x, y) + deck;
-                    builder->shift = VoxelRelief_CellShift(inst, x, y) + deck;
+                    builder->shift = VoxelRelief_CellShift(inst, x, y) + deckShift;
                     VoxelSign_EmitStanding(builder, inst, x, y);
                     builder->lift = 0.0f;
                     builder->shift = 0.0f;
@@ -2648,6 +2964,39 @@ static void EmitBorderSteps(VoxelBuilder *builder, int x, int y, float level, fl
     }
 }
 
+/* B1F's northern floor sits two levels above its southern floor. Extend the
+ * sampled edge into the cave's drawn border, including the gradual change
+ * beside the slide. A constant-height belt would leave a seam there. */
+static bool GraniteB1BorderProfile(const VoxelMapInstance *inst, int x, int y,
+                                   float *ha, float *hb, float *da, float *db)
+{
+    int ex, ey, col, north, south;
+    const int16_t *heights, *depths;
+
+    if (inst == NULL || inst->layoutId != 133) /* LAYOUT_GRANITE_CAVE_B1F */
+        return false;
+    ex = x < inst->originX ? inst->originX
+       : x >= inst->originX + inst->width ? inst->originX + inst->width - 1 : x;
+    ey = y < inst->originY ? inst->originY
+       : y >= inst->originY + inst->height ? inst->originY + inst->height - 1 : y;
+    col = x >= inst->originX + inst->width ? VOXEL_RELIEF_SIDE - 1 : 0;
+    north = col;
+    south = (VOXEL_RELIEF_SIDE - 1) * VOXEL_RELIEF_SIDE + col;
+    if (y < inst->originY)
+        south = north;
+    else if (y >= inst->originY + inst->height)
+        north = south;
+    heights = VoxelRelief_Cell(inst, ex, ey);
+    depths = VoxelRelief_Depth(inst, ex, ey);
+    if (heights == NULL || depths == NULL)
+        return false;
+    *ha = heights[north] / 16.0f;
+    *hb = heights[south] / 16.0f;
+    *da = depths[north] / 16.0f;
+    *db = depths[south] / 16.0f;
+    return true;
+}
+
 void VoxelMesh_EmitBorder(VoxelBuilder *builder, int x0, int y0, int x1, int y1)
 {
     float u0, v0, u1, v1;
@@ -2711,8 +3060,27 @@ void VoxelMesh_EmitBorder(VoxelBuilder *builder, int x0, int y0, int x1, int y1)
              * is tiled, the column reads the rows above it. */
             if (MetatileUV(builder, VoxelWorld_BorderMetatile(x, drawn ? y : y - (int)courses + 1),
                            &u0, &v0, &u1, &v1))
-                VoxelMesh_Top(builder, wx, wz, (float)courses + lift, 0.0f,
-                              u0, v0, u1, v1, SHADE_TOP);
+            {
+                const VoxelMapInstance *inst = VoxelWorld_Instance(0);
+                float a = drawn * VoxelRelief_DepthFactor(inst, (float)y);
+                float b = drawn * VoxelRelief_DepthFactor(inst, (float)y + 1.0f);
+                float ha, hb, da, db;
+                if (drawn && GraniteB1BorderProfile(inst, x, y, &ha, &hb, &da, &db))
+                    VoxelBuilder_Quad(builder,
+                        &(VoxelVertex){wx,       ha, y + da,       u0, v0, SHADE_TOP},
+                        &(VoxelVertex){wx + 1.f, ha, y + da,       u1, v0, SHADE_TOP},
+                        &(VoxelVertex){wx + 1.f, hb, y + 1.f + db, u1, v1, SHADE_TOP},
+                        &(VoxelVertex){wx,       hb, y + 1.f + db, u0, v1, SHADE_TOP});
+                else if (drawn && (a != (float)drawn || b != (float)drawn))
+                    VoxelBuilder_Quad(builder,
+                        &(VoxelVertex){wx,       (float)courses + lift, y + a,       u0, v0, SHADE_TOP},
+                        &(VoxelVertex){wx + 1.f, (float)courses + lift, y + a,       u1, v0, SHADE_TOP},
+                        &(VoxelVertex){wx + 1.f, (float)courses + lift, y + 1.f + b, u1, v1, SHADE_TOP},
+                        &(VoxelVertex){wx,       (float)courses + lift, y + 1.f + b, u0, v1, SHADE_TOP});
+                else
+                    VoxelMesh_Top(builder, wx, wz, (float)courses + lift, 0.0f,
+                                  u0, v0, u1, v1, SHADE_TOP);
+            }
             /* Laid as drawn it meets the map at its own height: the map's
              * faces close every step there, and a wall of the belt's would
              * stand in the same place as the cave's north wall. */

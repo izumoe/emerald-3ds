@@ -1,0 +1,120 @@
+--- a/data/maps/SeafloorCavern_Room9/scripts.inc
++++ b/data/maps/SeafloorCavern_Room9/scripts.inc
+@@ -51,6 +51,9 @@
+ 	msgbox SeafloorCavern_Room9_Text_ArchieYouMustDisappear, MSGBOX_DEFAULT
+ #endif
+ 	trainerbattle_no_intro TRAINER_ARCHIE, SeafloorCavern_Room9_Text_ArchieDefeat
++#ifdef PORT_BRIDGE
++SeafloorCavern_Room9_CameraPostBattle::
++#endif
+ 	msgbox SeafloorCavern_Room9_Text_ArchieWithThisRedOrb, MSGBOX_DEFAULT
+ #ifdef PORT_BRIDGE
+     @ The original scripted view leads the awakening and legendary movement.
+@@ -74,6 +77,20 @@
+ 	dofieldeffectsparkle 16, 42, 0
+ 	waitfieldeffect FLDEFF_SPARKLE
+ 	closemessage
++#ifdef PORT_BRIDGE
++    @ Watch the sleeping Kyogre rather than the orb from the player position.
++    camera_scene
++    camera_anchor 17, 38
++    camera_height 16
++    camera_view 1, 50, 35, 0
++    waitcamera
++    camera_hold 60
++    camera_end
++    setvar VAR_0x8004, LOCALID_SEAFLOOR_CAVERN_ARCHIE
++    setvar VAR_0x8005, LOCALID_SEAFLOOR_CAVERN_MAXIE
++    setvar VAR_0x8006, LOCALID_SEAFLOOR_CAVERN_GRUNT_1
++    setvar VAR_0x8007, LOCALID_SEAFLOOR_CAVERN_GRUNT_2
++#endif
+ 	setvar VAR_RESULT, 0
+ 	playfanfare MUS_AWAKEN_LEGEND
+ 	playse SE_ORB
+@@ -90,6 +107,14 @@
+ 	waitmovement 0
+ 	special FadeOutOrbEffect
+ 	waitstate
++#ifdef PORT_BRIDGE
++    @ Return to Kyogre once the original orb effect has cleared.
++    camera_scene
++    camera_anchor 17, 38
++    camera_height 16
++    camera_view 1, 50, 35, 0
++    waitcamera
++#endif
+ 	setvar VAR_0x8004, 1  /* vertical pan*/
+ 	setvar VAR_0x8005, 1  /* horizontal pan*/
+ 	setvar VAR_0x8006, 8  /* num shakes*/
+@@ -98,6 +123,11 @@
+ 	waitstate
+ 	applymovement LOCALID_SEAFLOOR_CAVERN_KYOGRE, SeafloorCavern_Room9_Movement_KyogreExit
+ 	waitmovement 0
++#ifdef PORT_BRIDGE
++    camera_return 60
++    waitcamera
++    camera_end
++#endif
+ 	removeobject LOCALID_SEAFLOOR_CAVERN_KYOGRE
+ 	delay 4
+ 	setvar VAR_0x8004, 2  /* vertical pan*/
+@@ -111,6 +141,17 @@
+ 	setvar VAR_0x8005, LOCALID_SEAFLOOR_CAVERN_MAXIE
+ 	setvar VAR_0x8006, LOCALID_SEAFLOOR_CAVERN_GRUNT_1
+ 	setvar VAR_0x8007, LOCALID_SEAFLOOR_CAVERN_GRUNT_2
++#ifdef PORT_BRIDGE
++    camera_pair LOCALID_PLAYER, LOCALID_SEAFLOOR_CAVERN_ARCHIE
++    camera_height 8
++    camera_orbit 72, 60, -6, 115
++    waitcamera
++    camera_orbit 900, 52, -6, 115
++    setvar VAR_0x8004, LOCALID_SEAFLOOR_CAVERN_ARCHIE
++    setvar VAR_0x8005, LOCALID_SEAFLOOR_CAVERN_MAXIE
++    setvar VAR_0x8006, LOCALID_SEAFLOOR_CAVERN_GRUNT_1
++    setvar VAR_0x8007, LOCALID_SEAFLOOR_CAVERN_GRUNT_2
++#endif
+ 	msgbox SeafloorCavern_Room9_Text_ArchieWhereDidKyogreGo, MSGBOX_DEFAULT
+ 	playse SE_PC_LOGIN
+ 	applymovement LOCALID_PLAYER, Common_Movement_WalkInPlaceFasterLeft
+@@ -136,6 +177,17 @@
+ 	waitmovement 0
+ 	applymovement VAR_0x8004, Common_Movement_WalkInPlaceFasterLeft
+ 	waitmovement 0
++#ifdef PORT_BRIDGE
++    @ Turn from Archie's report to the arriving confrontation.
++    camera_pair LOCALID_SEAFLOOR_CAVERN_ARCHIE, LOCALID_SEAFLOOR_CAVERN_MAXIE
++    camera_height 8
++    camera_orbit 90, 75, -4, 65
++    waitcamera
++    setvar VAR_0x8004, LOCALID_SEAFLOOR_CAVERN_ARCHIE
++    setvar VAR_0x8005, LOCALID_SEAFLOOR_CAVERN_MAXIE
++    setvar VAR_0x8006, LOCALID_SEAFLOOR_CAVERN_GRUNT_1
++    setvar VAR_0x8007, LOCALID_SEAFLOOR_CAVERN_GRUNT_2
++#endif
+ 	msgbox SeafloorCavern_Room9_Text_MaxieWhatHaveYouWrought, MSGBOX_DEFAULT
+ 	playse SE_PIN
+ 	applymovement VAR_0x8004, Common_Movement_ExclamationMark
+@@ -145,10 +197,23 @@
+ 	msgbox SeafloorCavern_Room9_Text_ArchieDontGetAllHighAndMighty, MSGBOX_DEFAULT
+ 	msgbox SeafloorCavern_Room9_Text_MaxieWeDontHaveTimeToArgue, MSGBOX_DEFAULT
+ 	closemessage
++#ifdef PORT_BRIDGE
++    camera_pair LOCALID_PLAYER, LOCALID_PLAYER
++    camera_orbit 72, 75, -2, 90
++    setvar VAR_0x8004, LOCALID_SEAFLOOR_CAVERN_ARCHIE
++    setvar VAR_0x8005, LOCALID_SEAFLOOR_CAVERN_MAXIE
++    setvar VAR_0x8006, LOCALID_SEAFLOOR_CAVERN_GRUNT_1
++    setvar VAR_0x8007, LOCALID_SEAFLOOR_CAVERN_GRUNT_2
++#endif
+ 	applymovement VAR_0x8005, SeafloorCavern_Room9_Movement_MaxieExit
+ 	applymovement VAR_0x8004, SeafloorCavern_Room9_Movement_ArchieExit
+ 	waitmovement 0
+ 	msgbox SeafloorCavern_Room9_Text_MaxieComeOnPlayer, MSGBOX_DEFAULT
++#ifdef PORT_BRIDGE
++    camera_return 60
++    waitcamera
++    camera_end
++#endif
+ 	setvar VAR_ROUTE128_STATE, 1
+ 	setvar VAR_SOOTOPOLIS_CITY_STATE, 1
+ 	clearflag FLAG_HIDE_SOOTOPOLIS_CITY_STEVEN

@@ -1,0 +1,77 @@
+--- a/data/maps/CaveOfOrigin_B1F/scripts.inc
++++ b/data/maps/CaveOfOrigin_B1F/scripts.inc
+@@ -7,9 +7,14 @@
+ #ifdef PORT_BRIDGE
+     camera_pair LOCALID_PLAYER, LOCALID_CAVE_OF_ORIGIN_WALLACE
+     camera_height 8
+-    camera_orbit 72, 60, -4, 125
++    @ Lower two-shot: Wallace begins his explanation in the cave.
++    camera_orbit 72, 60, -20, 125
+     waitcamera
+-    camera_orbit 720, 55, -4, 125
++    camera_focus LOCALID_CAVE_OF_ORIGIN_WALLACE, 180
++    camera_roll 5, 180
++    camera_dolly_zoom TRUE, 1
++    @ Pull back as the world expands around the pair, keeping their size.
++    camera_orbit 720, 80, -20, 125
+ #endif
+ 	msgbox CaveOfOrigin_B1F_Text_WallaceStory, MSGBOX_DEFAULT
+ 	closemessage
+@@ -24,11 +29,21 @@
+ 	delay 30
+ 	applymovement LOCALID_CAVE_OF_ORIGIN_WALLACE, Common_Movement_FacePlayer
+ 	waitmovement 0
++#ifdef PORT_BRIDGE
++    @ His question returns attention to the player; settle the lens and roll.
++    camera_dolly_zoom FALSE, 120
++    camera_roll 0, 120
++    camera_focus LOCALID_PLAYER, 120
++    camera_orbit 120, 65, -18, 115
++#endif
+ 	message CaveOfOrigin_B1F_Text_WhereIsRayquaza
+ 	waitmessage
+ 	goto CaveOfOrigin_B1F_EventScript_WheresRayquaza
+ 
+ CaveOfOrigin_B1F_EventScript_WheresRayquaza::
++#ifdef PORT_BRIDGE
++    camera_focus LOCALID_PLAYER, 60
++#endif
+ 	multichoice 0, 0, MULTI_WHERES_RAYQUAZA, FALSE
+ 	switch VAR_RESULT
+ 	case 0, CaveOfOrigin_B1F_EventScript_AtCaveOfOrigin
+@@ -39,21 +54,35 @@
+ 	end
+ 
+ CaveOfOrigin_B1F_EventScript_AtCaveOfOrigin::
++#ifdef PORT_BRIDGE
++    camera_focus LOCALID_CAVE_OF_ORIGIN_WALLACE, 60
++#endif
+ 	message CaveOfOrigin_B1F_Text_ButWereInCaveOfOrigin
+ 	waitmessage
+ 	goto CaveOfOrigin_B1F_EventScript_WheresRayquaza
+ 
+ CaveOfOrigin_B1F_EventScript_AtMtPyre::
++#ifdef PORT_BRIDGE
++    camera_focus LOCALID_CAVE_OF_ORIGIN_WALLACE, 60
++#endif
+ 	message CaveOfOrigin_B1F_Text_OldLadyDidntMentionThat
+ 	waitmessage
+ 	goto CaveOfOrigin_B1F_EventScript_WheresRayquaza
+ 
+ CaveOfOrigin_B1F_EventScript_DontRemember::
++#ifdef PORT_BRIDGE
++    camera_focus LOCALID_CAVE_OF_ORIGIN_WALLACE, 60
++#endif
+ 	message CaveOfOrigin_B1F_Text_CantYouRememberSomehow
+ 	waitmessage
+ 	goto CaveOfOrigin_B1F_EventScript_WheresRayquaza
+ 
+ CaveOfOrigin_B1F_EventScript_AtSkyPillar::
++#ifdef PORT_BRIDGE
++    @ The answer gives Wallace a direction: close in for his urgent reply.
++    camera_focus LOCALID_CAVE_OF_ORIGIN_WALLACE, 60
++    camera_orbit 120, 55, -18, 115
++#endif
+ 	msgbox CaveOfOrigin_B1F_Text_WellHeadToSkyPillar, MSGBOX_DEFAULT
+ 	closemessage
+ #ifdef PORT_BRIDGE

@@ -1,0 +1,59 @@
+--- a/data/scripts/cable_club.inc
++++ b/data/scripts/cable_club.inc
+@@ -7,6 +7,7 @@
+ 	goto_if_set FLAG_PORT_PENDING_AURORA, CableClub_EventScript_ShowMysteryGiftMan
+ 	goto_if_set FLAG_PORT_PENDING_MYSTIC, CableClub_EventScript_ShowMysteryGiftMan
+ 	goto_if_set FLAG_PORT_PENDING_EON, CableClub_EventScript_ShowMysteryGiftMan
++	goto_if_set FLAG_UNUSED_0x04C, CableClub_EventScript_ShowMysteryGiftMan
+ 	specialvar VAR_RESULT, Port_HasPromoGift
+ 	goto_if_eq VAR_RESULT, TRUE, CableClub_EventScript_ShowMysteryGiftMan
+ #endif
+@@ -30,6 +31,7 @@
+ 	goto_if_set FLAG_PORT_PENDING_AURORA, PortMysteryGift_EventScript_Aurora
+ 	goto_if_set FLAG_PORT_PENDING_MYSTIC, PortMysteryGift_EventScript_Mystic
+ 	goto_if_set FLAG_PORT_PENDING_EON, PortMysteryGift_EventScript_Eon
++	goto_if_set FLAG_UNUSED_0x04C, PortMysteryGift_EventScript_OldSeaMap
+ 	specialvar VAR_RESULT, Port_HasPromoGift
+ 	goto_if_eq VAR_RESULT, TRUE, PortMysteryGift_EventScript_Promo
+ #endif
+@@ -1603,6 +1605,28 @@
+ 	release
+ 	end
+ 
++PortMysteryGift_EventScript_OldSeaMap::
++	lock
++	faceplayer
++	checkitem ITEM_OLD_SEA_MAP
++	goto_if_eq VAR_RESULT, TRUE, PortMysteryGift_EventScript_OldSeaMapOwned
++	goto_if_set FLAG_RECEIVED_OLD_SEA_MAP, PortMysteryGift_EventScript_OldSeaMapAlready
++	goto_if_set FLAG_CAUGHT_MEW, PortMysteryGift_EventScript_OldSeaMapAlready
++	checkitemspace ITEM_OLD_SEA_MAP
++	goto_if_eq VAR_RESULT, FALSE, PortMysteryGift_EventScript_BagFull
++	giveitem ITEM_OLD_SEA_MAP
++PortMysteryGift_EventScript_OldSeaMapOwned::
++	clearflag FLAG_UNUSED_0x04C
++	setflag FLAG_RECEIVED_OLD_SEA_MAP
++	setflag FLAG_ENABLE_SHIP_FARAWAY_ISLAND
++	msgbox PortMysteryGift_Text_OldSeaMap, MSGBOX_DEFAULT
++	release
++	end
++
++PortMysteryGift_EventScript_OldSeaMapAlready::
++	clearflag FLAG_UNUSED_0x04C
++	goto PortMysteryGift_EventScript_AlreadyReceived
++
+ PortMysteryGift_EventScript_AuroraAlready::
+ 	clearflag FLAG_PORT_PENDING_AURORA
+ 	goto PortMysteryGift_EventScript_AlreadyReceived
+@@ -1655,6 +1679,11 @@
+ 	.string "Please make room in your party,\n"
+ 	.string "then come back for your gift.$"
+ 
++PortMysteryGift_Text_OldSeaMap:
++	.string "You received the OLD SEA MAP!\p"
++	.string "Take it to the LILYCOVE port.\p"
++	.string "Remember to save your game.$"
++
+ PortMysteryGift_Text_Aurora:
+ 	.string "You received the AURORATICKET!\p"
+ 	.string "Take it to the LILYCOVE port.\p"

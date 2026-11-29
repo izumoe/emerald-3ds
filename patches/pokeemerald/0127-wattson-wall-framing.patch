@@ -1,0 +1,23 @@
+--- a/data/maps/MauvilleCity_Gym/scripts.inc
++++ b/data/maps/MauvilleCity_Gym/scripts.inc
+@@ -82,14 +82,15 @@
+     camera_pair LOCALID_PLAYER, 1
+     camera_height -4
+     camera_offset 0, -6
+-    camera_orbit 72, 55, -4, 55
++    @ Keep clear of the gym wall on the initial two-shot.
++    camera_orbit 72, 55, -4, 125
+     waitcamera
+-    @ Wattson's challenge gets a brisk push instead of another slow arc.
++    @ Wattson's challenge gets a brisk push before the side change.
+     camera_focus 1, 90
+-    camera_orbit 480, 50, -8, 55
++    camera_orbit 480, 50, -8, 125
+     msgbox MauvilleCity_Gym_Text_WattsonIntro_CameraSetup, MSGBOX_DEFAULT
+-    @ Wattson reacts to the player and turns the joke into a challenge.
+-    camera_orbit 180, 50, -10, 35
++    @ Turn toward the stronger side without crossing the occluding wall.
++    camera_orbit 180, 50, -8, 140
+     camera_reveal MAP_MAUVILLE_CITY_GYM, LOCALID_PLAYER, 1, 55, -4, 35
+ MauvilleCity_Gym_CameraOriginalWattson:
+ #endif

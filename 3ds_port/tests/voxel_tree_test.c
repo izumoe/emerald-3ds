@@ -233,8 +233,13 @@ int main(void)
      * tileset only; its canopy and palm cells give their ground back */
     assert(VoxelTree_Part(&gTileset_Fortree, 0x23C) == VOXEL_TREE_SMALL);
     assert(VoxelTree_Part(&gTileset_Fortree, 0x256) == VOXEL_TREE_SMALL);
+    /* The step callback alternates 256/257; the wood must not blink out. */
+    assert(VoxelTree_Part(&gTileset_Fortree, 0x257) == VOXEL_TREE_SMALL);
+    assert(VoxelTree_LaysGround(&gTileset_Fortree, 0x256)
+        == VoxelTree_LaysGround(&gTileset_Fortree, 0x257));
     assert(VoxelTree_Part(&gTileset_Fortree, 0x243) == VOXEL_TREE_SMALL);
     assert(VoxelTree_Part(&gTileset_Fortree, 0x24E) == -1);
+    assert(VoxelTree_Part(&gTileset_Fortree, 0x24F) == -1);
     assert(VoxelTree_Part(&gTileset_Dewford, 0x23C) == -1 && VoxelTree_Part(NULL, 0x256) == -1);
     assert(VoxelTree_GroundMetatile(&gTileset_Fortree, 0x244) == 0x001);
     assert(VoxelTree_GroundMetatile(&gTileset_Fortree, 0x273) == 0x001);
@@ -283,6 +288,18 @@ int main(void)
     for (unsigned i = 0; i < parts.count; ++i)
         if (parts.vertices[i].y == 0 && parts.vertices[i].u >= 32.0f / VOXEL_TREE_TEXTURE_DIM)
             assert(parts.vertices[i].z <= 8); /* trunk ground only in the tree's row */
+
+    /* The complete tree mesh, including its ground and crown, stays the
+     * same as the Fortree step callback switches the bridge tile. */
+    sMap.secondaryTileset = &gTileset_Fortree;
+    sTiles[0] = 0x256; sTiles[1] = sTiles[2] = sTiles[3] = 0x001;
+    Init(&whole, sWhole);
+    VoxelTree_EmitInstance(&whole, &sMap, -3, -5, -1, -3);
+    sTiles[0] = 0x257;
+    Init(&parts, sParts);
+    VoxelTree_EmitInstance(&parts, &sMap, -3, -5, -1, -3);
+    assert(whole.count > 0 && parts.count == whole.count);
+    assert(memcmp(sWhole, sParts, whole.count * sizeof(VoxelVertex)) == 0);
 
     puts("PASS voxel trees: ground/crown, chunk seams, map origins, border, tileset scope, grass fringes, small trees, staggered and covered rows");
     return 0;

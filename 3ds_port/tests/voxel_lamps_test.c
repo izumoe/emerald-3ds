@@ -62,6 +62,12 @@ bool VoxelBuildings_DeckAt(const VoxelMapInstance *inst, float worldX, float wor
     (void)inst; (void)worldX; (void)worldZ; (void)elevation; (void)lift;
     return false;
 }
+bool VoxelBuildings_DeckTransformAt(const VoxelMapInstance *inst, float worldX, float worldZ,
+                                    unsigned elevation, float *lift, float *shift)
+{
+    (void)shift;
+    return VoxelBuildings_DeckAt(inst, worldX, worldZ, elevation, lift);
+}
 
 float VoxelRelief_Base(const VoxelMapInstance *inst)
 {

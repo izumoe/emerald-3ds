@@ -93,6 +93,8 @@ float VoxelBuildings_LayoutTop(const VoxelMapInstance *inst);
  * so that its animation goes on: less the quarters the model stands for, a
  * ground variant (an atlas id past the real ones, voxel_atlas.h).
  */
+/* A model may supply a recessed floor in place of the flat ground cell. */
+#define VOXEL_BUILDINGS_NO_GROUND 0xFFFEu
 bool VoxelBuildings_CellAt(const VoxelMapInstance *inst, int x, int y,
                            int *groundMetatile, float *top);
 /*
@@ -114,6 +116,16 @@ bool VoxelBuildings_BareVariant(const VoxelMapInstance *inst, int x, int y, int 
  */
 bool VoxelBuildings_DeckAt(const VoxelMapInstance *inst, float worldX, float worldZ,
                            unsigned elevation, float *lift);
+
+/* Decks normally retain the drawing's southward offset as they rise. A
+ * physically placed deck can instead opt out, so a walker on it is directly
+ * above a walker at the same map position beneath it. Legacy packs have a
+ * zero flag byte and keep their existing offset. */
+#define VOXEL_DECK_ZERO_DEPTH_SHIFT 1u
+/* Signed pixel heights allow a recessed, walkable flight below the floor. */
+#define VOXEL_DECK_SIGNED_HEIGHT 2u
+bool VoxelBuildings_DeckTransformAt(const VoxelMapInstance *inst, float worldX, float worldZ,
+                                    unsigned elevation, float *lift, float *depthShift);
 
 /*
  * The cell's footprint when the model covers only part of it (a railing's
@@ -148,6 +160,10 @@ void VoxelBuildings_MapChanged(void);
  */
 bool VoxelBuildings_FrontAt(const VoxelMapInstance *inst, int x, int y,
                             float x0, float x1, float height, float *z);
+/* Also return the placement's local relief depth, for comparing its drawn
+ * front with a sprite whose own independent depth may be different. */
+bool VoxelBuildings_FrontDepthAt(const VoxelMapInstance *inst, int x, int y,
+                                 float x0, float x1, float height, float *z, float *depth);
 
 /* The wall a door in world cell (x, y) is drawn on: the face across the
  * middle of the cell, half a tile up. */

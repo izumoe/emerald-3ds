@@ -1,0 +1,79 @@
+--- a/data/maps/DewfordTown_Gym/scripts.inc
++++ b/data/maps/DewfordTown_Gym/scripts.inc
+@@ -147,10 +147,17 @@
+     @ Hold the side, then push as Brawly accepts the challenge.
+     camera_focus 1, 90
+     camera_orbit 600, 50, -8, 55
++    msgbox DewfordTown_Gym_Text_CameraIntroduction, MSGBOX_DEFAULT
++    @ On the challenge, shift to a stronger side angle while he speaks.
++    camera_orbit 180, 50, -10, 35
+     camera_reveal MAP_DEWFORD_TOWN_GYM, LOCALID_PLAYER, 1, 55, -4, -35
+ DewfordTown_Gym_CameraOriginalBrawly:
+ #endif
++#ifdef PORT_BRIDGE
++	trainerbattle_single TRAINER_BRAWLY_1, DewfordTown_Gym_Text_CameraChallenge, DewfordTown_Gym_Text_BrawlyDefeat, DewfordTown_Gym_EventScript_BrawlyDefeated, NO_MUSIC
++#else
+ 	trainerbattle_single TRAINER_BRAWLY_1, DewfordTown_Gym_Text_BrawlyIntro, DewfordTown_Gym_Text_BrawlyDefeat, DewfordTown_Gym_EventScript_BrawlyDefeated, NO_MUSIC
++#endif
+ 	specialvar VAR_RESULT, ShouldTryRematchBattle
+ 	goto_if_eq VAR_RESULT, TRUE, DewfordTown_Gym_EventScript_BrawlyRematch
+ 	goto_if_unset FLAG_RECEIVED_TM_BULK_UP, DewfordTown_Gym_EventScript_GiveBulkUp2
+@@ -405,6 +412,19 @@
+ 	.string "So you wanted to challenge me?\n"
+ 	.string "Let me see what you're made of!$"
+ 
++#ifdef PORT_BRIDGE
++DewfordTown_Gym_Text_CameraIntroduction:
++	.string "I'm BRAWLY!\n"
++	.string "DEWFORD's GYM LEADER!\p"
++	.string "I've been churned in the rough waves\n"
++	.string "of these parts, and I've grown tough\l"
++	.string "in the pitch-black cave!$"
++
++DewfordTown_Gym_Text_CameraChallenge:
++	.string "So you wanted to challenge me?\n"
++	.string "Let me see what you're made of!$"
++#endif
++
+ DewfordTown_Gym_Text_BrawlyDefeat:
+ 	.string "Whoah, wow! You made a much bigger\n"
+ 	.string "splash than I expected!\p"
+--- a/data/maps/EverGrandeCity_GlaciasRoom/scripts.inc
++++ b/data/maps/EverGrandeCity_GlaciasRoom/scripts.inc
+@@ -51,7 +51,14 @@
+     camera_reveal MAP_EVER_GRANDE_CITY_GLACIAS_ROOM, LOCALID_PLAYER, 1, 55, -4, -35
+ #endif
+ 	playbgm MUS_ENCOUNTER_ELITE_FOUR, FALSE
++#ifdef PORT_BRIDGE
++    msgbox EverGrandeCity_GlaciasRoom_Text_CameraIntroduction, MSGBOX_DEFAULT
++    @ Her challenge turns to the player: shift to the stronger side view.
++    camera_orbit 240, 50, -12, 150
++    msgbox EverGrandeCity_GlaciasRoom_Text_CameraChallenge, MSGBOX_DEFAULT
++#else
+ 	msgbox EverGrandeCity_GlaciasRoom_Text_IntroSpeech, MSGBOX_DEFAULT
++#endif
+ 	trainerbattle_no_intro TRAINER_GLACIA, EverGrandeCity_GlaciasRoom_Text_Defeat
+ 	goto EverGrandeCity_GlaciasRoom_EventScript_Defeated
+ 	end
+@@ -84,6 +91,21 @@
+ 	.string "It would please me to no end if I could\n"
+ 	.string "go all out against you!$"
+ 
++#ifdef PORT_BRIDGE
++EverGrandeCity_GlaciasRoom_Text_CameraIntroduction:
++	.string "Welcome, my name is GLACIA\n"
++	.string "of the ELITE FOUR.\p"
++	.string "I've traveled from afar to HOENN\n"
++	.string "so that I may hone my ice skills.\p"
++	.string "But all I have seen are challenges by\n"
++	.string "weak TRAINERS and their POKéMON.$"
++
++EverGrandeCity_GlaciasRoom_Text_CameraChallenge:
++	.string "What about you?\p"
++	.string "It would please me to no end if I could\n"
++	.string "go all out against you!$"
++#endif
++
+ EverGrandeCity_GlaciasRoom_Text_Defeat:
+ 	.string "You and your POKéMON…\n"
+ 	.string "How hot your spirits burn!\p"

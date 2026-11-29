@@ -10,6 +10,8 @@
 #include "3ds_daynight.h"
 #include "3ds_gpumem.h"
 #include "3ds_video.h"
+#include "voxel/voxel_orb.h"
+#include "voxel/voxel_flashlight.h"
 #include "3ds_tile_banks.h"
 #include "3ds_dex_top.h"
 #include "3ds_corner_art.h"
@@ -4410,6 +4412,9 @@ static bool sPlaneShrinkAsked;
  * a menu, they kept the field's atlas out, and the field was drawn in 2D
  * until they went idle (LAYER_IDLE_FRAMES, three seconds). */
 static bool sVramAsked;
+/* A flat field can otherwise keep the very layer textures that prevent its
+ * voxel atlas from returning. Walk those tiles directly until the atlas fits. */
+static bool sAtlasLayerRecovery;
 static bool sBandsReady;
 void CtrVideo_RequestPlaneRelease(void);
 static bool ReleaseIdleSurfaces(void);
@@ -4516,7 +4521,8 @@ static void LayersPrepare(void)
      * line windows need them. */
     bool centred = sCentred && sCentredScreen != CTR_CENTRED_POKENAV;
     unsigned want = LineBackgrounds()
-                  | (sStage || sFieldLayers || centred || LineWindows() ? TextBackgrounds() : 0);
+                  | (sStage || (sFieldLayers && !sAtlasLayerRecovery) || centred || LineWindows()
+                     ? TextBackgrounds() : 0);
 
     sLayersWanted = want;
 
@@ -4540,7 +4546,8 @@ static void LayersPrepare(void)
         sLayerReady[bg] = false;
         if (!(want & (1u << bg)))
         {
-            if (layer->tex.data && (sVramAsked || sStats.frames - layer->usedFrame > LAYER_IDLE_FRAMES))
+            if (layer->tex.data && (sVramAsked || sAtlasLayerRecovery
+                                    || sStats.frames - layer->usedFrame > LAYER_IDLE_FRAMES))
                 LayerRelease(bg);
             continue;
         }
@@ -5723,7 +5730,7 @@ static void PlaceScreenObject(int i, unsigned boxW, unsigned boxH, bool voxel, i
     {
         float px, py, scaleX, scaleY;
 
-        if (voxel && CtrVoxel_PlayerLightSpot(&px, &py, &scaleX, &scaleY))
+        if (voxel && CtrVoxel_PlayerLightSpot(&px, &py, &scaleX, &scaleY, NULL, NULL))
         {
             *x += (int)lroundf(px) - 120;
             *y += (int)lroundf(py) - 80;
@@ -6142,6 +6149,19 @@ enum { FIELD_MODE_NONE, FIELD_MODE_PIXEL, FIELD_MODE_VOXEL };
 /* The most game frames one shown picture may step the swoop by. */
 #define VOXEL_SWOOP_STEPS_MAX 4u
 static unsigned sFieldMode;
+
+/* Keep the flat field's optional layer cache out of the atlas's way until
+ * the voxel world is actually back, or this stops being a voxel field. */
+static void AtlasLayerRecoveryManage(void)
+{
+    if (!CtrGame_IsOverworld() || !CtrSettings_Voxel() || !CtrVoxel_IsAvailable()
+        || sStageRequested || sBattleRequested || sCentredRequested != CTR_CENTRED_NONE)
+        sAtlasLayerRecovery = false;
+    else if (sVramAsked)
+        sAtlasLayerRecovery = true;
+    else if (sFieldMode == FIELD_MODE_VOXEL)
+        sAtlasLayerRecovery = false;
+}
 static VoxelSwoop sSwoop;
 
 void CtrVideo_SetFieldLight(bool on, int x, int y, int radius)
@@ -6166,6 +6186,11 @@ void CtrVideo_SetFieldLight(bool on, int x, int y, int radius)
 static bool FieldLightShown(void)
 {
     return sFieldLight.on && !sTransitionCompose && !sStage && !sBattle && !sCentred;
+}
+
+bool CtrVideo_FieldLightVisible(void)
+{
+    return FieldLightShown();
 }
 
 /*
@@ -6394,6 +6419,11 @@ static struct
     unsigned windows;
     uint16_t across[2][160];
 } sLineWindows;
+
+/* The orb flash temporarily fills BG0 with a solid red or blue tile. */
+static bool sOrbEffect;
+void CtrVideo_SetOrbEffect(bool active) { sOrbEffect = active; }
+
 
 /* The band being composed: its lines, and the line-driven windows' edges there. */
 static struct
@@ -9969,7 +9999,23 @@ static void DofManage(void)
     }
     if (!sDof && wanted && !sVramAsked && sStats.frames >= sDofRetryFrame)
     {
-        if (C3D_TexInitVRAM(&sDofTex, 512, 256, GPU_RGB565))
+        bool allocated = C3D_TexInitVRAM(&sDofTex, 512, 256, GPU_RGB565);
+        /* Back on the voxel field, a menu or stage can leave unused surfaces
+         * in scattered VRAM for several seconds. Reclaim only surfaces the
+         * last frame did not need, then retry once; never evict a visible
+         * atlas, stereo target, active menu or battle to make room for blur. */
+        if (!allocated && CtrGame_IsOverworld() && !sStageRequested && !sBattleRequested
+            && sCentredRequested == CTR_CENTRED_NONE)
+        {
+            bool freed;
+
+            DofRelease();
+            freed = ReleaseIdleLayers();
+            freed = ReleaseIdleSurfaces() || freed;
+            if (freed)
+                allocated = C3D_TexInitVRAM(&sDofTex, 512, 256, GPU_RGB565);
+        }
+        if (allocated)
         {
             C3D_TexSetFilter(&sDofTex, GPU_NEAREST, GPU_NEAREST);
             C3D_TexSetWrap(&sDofTex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
@@ -10000,27 +10046,61 @@ static float DofQuadDepth(float distance)
     return 2.0f * depth - 1.0f;
 }
 
-static void DofLayer(float distance, GPU_TESTFUNC compare, float strength)
+/* The nearest blur band uses a full-resolution bilinear tap; the outer
+ * bands can sample the quarter-size world prepared once for this eye. */
+static void DofLayer(float distance, GPU_TESTFUNC compare, float strength, bool positive, bool coarse)
 {
-    const Tex3DS_SubTexture region = {CTR_GAME_WIDTH - 4, CTR_GAME_HEIGHT - 4,
-        3.5f / 512.0f, 1.0f - 3.5f / 256.0f,
-        (CTR_GAME_WIDTH - 0.5f) / 512.0f, 1.0f - (CTR_GAME_HEIGHT - 0.5f) / 256.0f};
-    const Tex3DS_SubTexture opposite = {CTR_GAME_WIDTH - 4, CTR_GAME_HEIGHT - 4,
-        0.5f / 512.0f, 1.0f - 0.5f / 256.0f,
-        (CTR_GAME_WIDTH - 3.5f) / 512.0f, 1.0f - (CTR_GAME_HEIGHT - 3.5f) / 256.0f};
+    /* Cover the screen while staying inside the picture, not the padded
+     * 512x256 texture. Shrinking the sampled extent by one texel puts every
+     * bilinear lookup between the first and last valid texel centers. */
+    float sx = positive ? 1.0f - 0.5f / CTR_GAME_WIDTH : 0.5f / CTR_GAME_WIDTH;
+    float sy = positive ? 1.0f - 0.5f / CTR_GAME_HEIGHT : 0.5f / CTR_GAME_HEIGHT;
+    const Tex3DS_SubTexture region = {CTR_GAME_WIDTH, CTR_GAME_HEIGHT,
+        sx / 512.0f, 1.0f - sy / 256.0f,
+        (CTR_GAME_WIDTH - 1.0f + sx) / 512.0f,
+        1.0f - (CTR_GAME_HEIGHT - 1.0f + sy) / 256.0f};
+    /* The 100x60 image occupies the upper-left of a 128x64 texture. Its
+     * edge texel centers keep interpolation away from unused padding. */
+    const Tex3DS_SubTexture small = {CTR_GAME_WIDTH, CTR_GAME_HEIGHT,
+        0.5f / 128.0f, 1.0f - 0.5f / 64.0f,
+        (CTR_GAME_WIDTH / 4.0f - 0.5f) / 128.0f,
+        1.0f - (CTR_GAME_HEIGHT / 4.0f - 0.5f) / 64.0f};
     C2D_ImageTint tint;
+    C3D_Tex *source = coarse ? &sBloomTex : &sSurface;
     float z = DofQuadDepth(distance);
+    float a = strength * 0.90f;
 
     C3D_DepthTest(true, compare, GPU_WRITE_COLOR);
-    C2D_AlphaImageTint(&tint, strength * 0.75f);
-    C2D_DrawImageAt((C2D_Image){&sSurface, &region}, 2, 2, z, &tint, 1, 1);
-    C2D_DrawImageAt((C2D_Image){&sSurface, &opposite}, 2, 2, z, &tint, 1, 1);
+    /* One draw has the combined opacity of two stronger blends. */
+    C2D_AlphaImageTint(&tint, 1.0f - (1.0f - a) * (1.0f - a));
+    C2D_DrawImageAt((C2D_Image){source, coarse ? &small : &region}, 0, 0, z, &tint, 1, 1);
     C2D_Flush(); /* complete this depth comparison before changing it */
 }
 
+/* Temporarily reuse bloom's quarter-size surface; bloom is prepared only
+ * after depth of field completes, so it can safely overwrite this image. */
+static void DofPrepareSmall(void)
+{
+    const Tex3DS_SubTexture logical = {CTR_GAME_WIDTH, CTR_GAME_HEIGHT, 0, 1,
+        CTR_GAME_WIDTH / 512.0f, 1 - CTR_GAME_HEIGHT / 256.0f};
+
+    C2D_TargetClear(sBloom, C2D_Color32(0, 0, 0, 255));
+    SceneOn(sBloom);
+    C2D_ViewReset();
+    SurfaceFilter(GPU_LINEAR);
+    C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
+    C3D_AlphaTest(false, GPU_ALWAYS, 0);
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+    C2D_DrawImageAt((C2D_Image){&sSurface, &logical}, 0, 0, 0, NULL, 0.25f, 0.25f);
+    C2D_Flush();
+    BlendForget();
+}
+
 /* Focus at the current camera aim, not a screen-space strip. Each eye gets
- * its own scene and depth buffer. Four depth bands approximate a smooth
- * falloff; the far side uses GREATER because the world uses reversed depth.
+ * its own scene and depth buffer. Three steps on each side retain a gradual
+ * falloff while reducing the number of full-screen depth-tested passes. The
+ * outer bands use the smaller image when available for a wider blur; the far
+ * side uses GREATER because the world uses reversed depth.
  * UI and weather are composed later and stay crisp. */
 static C3D_Tex *VoxelDepthOfField(void)
 {
@@ -10032,6 +10112,7 @@ static C3D_Tex *VoxelDepthOfField(void)
     sDofWanted = true;
     if (!sDof) return &sSurface;
     sDofUsedFrame = sStats.frames;
+    if (sBloom) DofPrepareSmall();
     ColourClear(sDof, 0);
     SceneOn(sDof);
     C2D_ViewReset();
@@ -10040,10 +10121,12 @@ static C3D_Tex *VoxelDepthOfField(void)
     C2D_DrawImageAt((C2D_Image){&sSurface, &logical}, 0, 0, 0, NULL, 1, 1);
     C2D_Flush();
     SurfaceFilter(GPU_LINEAR);
-    DofLayer(focus * 1.25f, GPU_GREATER, strength * 0.55f);
-    DofLayer(focus * 1.70f, GPU_GREATER, strength * 0.80f);
-    DofLayer(focus * 0.75f, GPU_LESS, strength * 0.55f);
-    DofLayer(focus * 0.50f, GPU_LESS, strength * 0.80f);
+    DofLayer(focus * 1.10f, GPU_GREATER, strength * 0.22f, true, false);
+    DofLayer(focus * 1.38f, GPU_GREATER, strength * 0.48f, false, sBloom != NULL);
+    DofLayer(focus * 1.70f, GPU_GREATER, strength * 0.70f, true, sBloom != NULL);
+    DofLayer(focus * 0.90f, GPU_LESS, strength * 0.22f, true, false);
+    DofLayer(focus * 0.68f, GPU_LESS, strength * 0.48f, false, sBloom != NULL);
+    DofLayer(focus * 0.50f, GPU_LESS, strength * 0.70f, true, sBloom != NULL);
     SurfaceFilter(GPU_NEAREST);
     C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);
     BlendForget();
@@ -10134,30 +10217,72 @@ static void VoxelGloom(void)
     BlendForget();
 }
 
+/* A warm film-like leak on the edge of the drought image. Reuses the cave
+ * vignette's feathered mask, shares timing across eyes and stays under UI. */
+static void VoxelFilmBurn(void)
+{
+    float x, y, size, amount;
+    const C3D_Tex *tex = CtrVoxel_FilmBurn(&x, &y, &size, &amount);
+    C2D_ImageTint tint;
+    if (tex == NULL || amount <= 0.0f)
+        return;
+    const Tex3DS_SubTexture whole = {tex->width, tex->height, 0.0f, 1.0f, 1.0f, 0.0f};
+    unsigned alpha = (unsigned)(amount * 255.0f + 0.5f);
+
+    C2D_Flush();
+    C3D_AlphaTest(false, GPU_ALWAYS, 0);
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE, GPU_ZERO, GPU_ONE);
+    C2D_PlainImageTint(&tint, C2D_Color32(255, 96, 28, alpha > 255 ? 255 : alpha), 1.0f);
+    C2D_DrawImageAt((C2D_Image){(C3D_Tex *)tex, &whole}, x - size * 0.5f, y - size * 0.5f, 0,
+                    &tint, size / tex->width, size / tex->height);
+    C2D_Flush();
+    BlendForget();
+}
+
+/* A faint, slowly moving water grain over the world, before any UI. One
+ * repeat-wrapped texture quad; the supplied offsets are the same in both eyes. */
+static void VoxelWaterNoise(void)
+{
+    float u, v, amount;
+    const C3D_Tex *tex = CtrVoxel_WaterNoise(&u, &v, &amount);
+    C2D_ImageTint tint;
+    if (tex == NULL || amount <= 0.0f)
+        return;
+    const float scale = 2.0f; /* grain texel in logical pixels */
+    const Tex3DS_SubTexture surface = {
+        CTR_GAME_WIDTH, CTR_GAME_HEIGHT, u, v + CTR_GAME_HEIGHT / (scale * tex->height),
+        u + CTR_GAME_WIDTH / (scale * tex->width), v
+    };
+    unsigned alpha = (unsigned)(amount * 255.0f + 0.5f);
+
+    Blend(5, false, false);
+    C2D_PlainImageTint(&tint, C2D_Color32(145, 211, 225, alpha > 255 ? 255 : alpha), 1.0f);
+    C2D_DrawImageAt((C2D_Image){(C3D_Tex *)tex, &surface}, 0, 0, 0, &tint, 1.0f, 1.0f);
+    C2D_Flush();
+    BlendForget();
+}
+
 /*
- * The circle of light of a dark cave in the voxel world: the same ground lit
- * as on the GBA - the game's radius, measured on the floor round the player,
- * so the camera's foreshortening makes it an ellipse - but with a soft edge
- * that warms to amber as it falls into the dark, a faint warm pool round the
- * player, a slow flicker, and a glow when Flash is used, while the circle
- * opens. Two textured quads and the dark round them (four rectangles): no
- * cost to speak of. Faded with the screen like everything the game fades.
+ * Cave light in the voxel world. A wide, gradual feather keeps the game's
+ * radius as approximately the half-dark point. Before Flash a narrow beam
+ * follows the player's facing; as the game's radius opens, it becomes a
+ * warmer lantern. Both eyes share the same changing mask. The two textures
+ * and dark rectangles are faded under the UI.
  */
 #define FLASH_LIGHT_DIM 64
-#define FLASH_LIGHT_QUAD 1.25f  /* the quad's half size, in radii */
-#define FLASH_LIGHT_INNER 0.82f /* where the edge starts to darken, in radii */
-#define FLASH_LIGHT_OUTER 1.18f /* where it is dark, in radii */
-#define FLASH_LIGHT_POOL 0.85f  /* how far the warm pool reaches, in radii */
+#define FLASH_LIGHT_QUAD VOXEL_FLASH_QUAD
 static C3D_Tex sFlashDarkTex, sFlashPoolTex;
 static bool sFlashTexTried, sFlashTexReady;
+static uint8_t sFlashLanternDark[FLASH_LIGHT_DIM * FLASH_LIGHT_DIM];
+static uint8_t sFlashLanternPool[FLASH_LIGHT_DIM * FLASH_LIGHT_DIM];
+static int sFlashMaskDirection = -1, sFlashMaskMix = -1;
+static uint32_t sFlashMaskFrame;
+static bool sFlashMaskFrameValid;
 
 static void MakeFlashLight(void)
 {
     uint32_t *dark;
     uint8_t *pool;
-    const float inner = FLASH_LIGHT_INNER / FLASH_LIGHT_QUAD, outer = FLASH_LIGHT_OUTER / FLASH_LIGHT_QUAD;
-    const float reach = FLASH_LIGHT_POOL / FLASH_LIGHT_QUAD;
-
     sFlashTexTried = true;
     if (!C3D_TexInit(&sFlashDarkTex, FLASH_LIGHT_DIM, FLASH_LIGHT_DIM, GPU_RGBA8))
         goto fail;
@@ -10173,20 +10298,17 @@ static void MakeFlashLight(void)
         {
             float dx = ((float)x + 0.5f) / (FLASH_LIGHT_DIM * 0.5f) - 1.0f;
             float dy = ((float)y + 0.5f) / (FLASH_LIGHT_DIM * 0.5f) - 1.0f;
-            float d = sqrtf(dx * dx + dy * dy);
-            float t = (d - inner) / (outer - inner), p = 1.0f - d / reach, warm;
+            float d = sqrtf(dx * dx + dy * dy) * FLASH_LIGHT_QUAD;
+            VoxelFlashSample sample = VoxelFlash_Sample(d);
             unsigned texel = CtrVideo_Texel(x, y, FLASH_LIGHT_DIM), a;
 
-            t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
-            t = t * t * (3.0f - 2.0f * t);
-            /* Amber where the edge is half dark, black beyond: blended by
-             * alpha, the rim gives about a fifth of amber at its middle. */
-            warm = 0.72f * (1.0f - t);
-            a = (unsigned)(t * 255.0f + 0.5f);
-            dark[texel] = (uint32_t)(warm * 255.0f) << 24 | (uint32_t)(warm * 150.0f) << 16
-                        | (uint32_t)(warm * 60.0f) << 8 | a;
-            p = p < 0.0f ? 0.0f : p;
-            pool[texel] = (uint8_t)(p * p * 255.0f + 0.5f);
+            a = (unsigned)(sample.dark * 255.0f + 0.5f);
+            sFlashLanternDark[texel] = a;
+            sFlashLanternPool[texel] = (uint8_t)(sample.pool * 255.0f + 0.5f);
+            dark[texel] = (uint32_t)(sample.amber * 255.0f) << 24
+                        | (uint32_t)(sample.amber * 150.0f) << 16
+                        | (uint32_t)(sample.amber * 60.0f) << 8 | a;
+            pool[texel] = sFlashLanternPool[texel];
         }
     C3D_TexSetFilter(&sFlashDarkTex, GPU_LINEAR, GPU_LINEAR);
     C3D_TexSetWrap(&sFlashDarkTex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
@@ -10201,11 +10323,60 @@ fail:
                  (unsigned long)linearSpaceFree());
 }
 
+/* Update only after a quantized direction or Flash state changes, and only
+ * once per frame: the GPU can still be drawing the first eye when the second
+ * is composed. The lantern samples were made once above, so turning a beam
+ * needs no per-texel square roots or additional screen-sized rendering. */
+static void UpdateFlashMask(float forwardX, float forwardY, float sx, float sy, float lantern)
+{
+    const float pi = 3.14159265359f, tau = 6.28318530718f;
+    uint32_t *dark = sFlashDarkTex.data;
+    uint8_t *pool = sFlashPoolTex.data;
+    int mix = (int)(VoxelFlash_Unit(lantern) * 32.0f + 0.5f);
+    int direction;
+    float fx, fy, amount = mix / 32.0f;
+
+    if (sFlashMaskFrameValid && sFlashMaskFrame == sStats.frames) return;
+    sFlashMaskFrame = sStats.frames;
+    sFlashMaskFrameValid = true;
+    if (mix == 32)
+        direction = 0; /* the centered lantern does not rotate */
+    else if (sx > 0.01f && sy > 0.01f && (fabsf(forwardX) + fabsf(forwardY)) > 0.01f)
+        direction = ((int)floorf((atan2f(forwardY / sy, forwardX / sx) + pi)
+                               * (64.0f / tau) + 0.5f)) & 63;
+    else
+        direction = sFlashMaskDirection >= 0 ? sFlashMaskDirection : 16;
+    if (direction == sFlashMaskDirection && mix == sFlashMaskMix) return;
+    sFlashMaskDirection = direction;
+    sFlashMaskMix = mix;
+    fx = cosf(direction * (tau / 64.0f) - pi);
+    fy = sinf(direction * (tau / 64.0f) - pi);
+
+    for (unsigned y = 0; y < FLASH_LIGHT_DIM; ++y)
+        for (unsigned x = 0; x < FLASH_LIGHT_DIM; ++x)
+        {
+            float dx = (((float)x + 0.5f) / (FLASH_LIGHT_DIM * 0.5f) - 1.0f) * FLASH_LIGHT_QUAD;
+            float dy = (((float)y + 0.5f) / (FLASH_LIGHT_DIM * 0.5f) - 1.0f) * FLASH_LIGHT_QUAD;
+            VoxelFlashSample beam = VoxelFlash_Beam(dx * fx + dy * fy, -dx * fy + dy * fx);
+            unsigned texel = CtrVideo_Texel(x, y, FLASH_LIGHT_DIM);
+            float alpha = beam.dark * (1.0f - amount) + (sFlashLanternDark[texel] / 255.0f) * amount;
+            float amber = beam.amber * (1.0f - amount) + 0.20f * (1.0f - sFlashLanternDark[texel] / 255.0f) * amount;
+            float glow = beam.pool * (1.0f - amount) + (sFlashLanternPool[texel] / 255.0f) * amount;
+            dark[texel] = (uint32_t)(amber * 255.0f) << 24 | (uint32_t)(amber * 150.0f) << 16
+                        | (uint32_t)(amber * 60.0f) << 8 | (unsigned)(alpha * 255.0f + 0.5f);
+            pool[texel] = (uint8_t)(glow * 255.0f + 0.5f);
+        }
+    C3D_TexFlush(&sFlashDarkTex);
+    C3D_TexFlush(&sFlashPoolTex);
+}
+
 static void VoxelFlashLight(void)
 {
     const Tex3DS_SubTexture whole = {FLASH_LIGHT_DIM, FLASH_LIGHT_DIM, 0.0f, 1.0f, 1.0f, 0.0f};
     float x = CTR_GAME_WIDTH * 0.5f, y = CTR_GAME_HEIGHT * 0.5f, sx = 1.0f, sy = 1.0f;
+    float forwardX = 0.0f, forwardY = 0.0f;
     float t = (float)sFieldLight.ticks, radius, w, h, x0, y0, x1, y1, fade = sPaletteFade;
+    float lantern = VoxelFlash_LanternMix(sFieldLight.shown);
     uint32_t fadeTo = CtrVideo_RGBA8(sPaletteFadeColor, true);
     uint32_t dark = C2D_Color32((uint8_t)((fadeTo >> 24) * fade), (uint8_t)(((fadeTo >> 16) & 255) * fade),
                                 (uint8_t)(((fadeTo >> 8) & 255) * fade), 255);
@@ -10213,9 +10384,11 @@ static void VoxelFlashLight(void)
 
     if (!FieldLightShown()) return;
     if (!sFlashTexTried) MakeFlashLight();
-    CtrVoxel_PlayerLightSpot(&x, &y, &sx, &sy);
-    /* A flame's slow breathing: two slow waves, a pixel or two. */
-    radius = sFieldLight.shown * (1.0f + 0.010f * sinf(t * 0.071f) + 0.006f * sinf(t * 0.173f + 1.3f));
+    CtrVoxel_PlayerLightSpot(&x, &y, &sx, &sy, &forwardX, &forwardY);
+    if (sFlashTexReady) UpdateFlashMask(forwardX, forwardY, sx, sy, lantern);
+    /* Nearly steady as a flashlight, a subtle breath as a lantern. */
+    radius = VoxelFlash_VisualRadius(sFieldLight.shown)
+           * (1.0f + (0.002f + 0.005f * lantern) * sinf(t * 0.071f));
     /* An authored shot may widen the visual pool without changing the
      * underlying puzzle's flash level or the normal gameplay view. */
     float shotRadius = CtrVoxel_CinematicLightRadius();
@@ -10229,14 +10402,17 @@ static void VoxelFlashLight(void)
     Blend(5, false, false);
     if (sFlashTexReady && radius > 0.5f)
     {
-        float glow = (0.10f + 0.03f * sinf(t * 0.21f) + 0.55f * sFieldLight.burst) * (1.0f - fade);
+        float glow = (0.055f + 0.025f * lantern + 0.008f * lantern * sinf(t * 0.21f)
+                    + 0.55f * sFieldLight.burst) * (1.0f - fade);
 
         if (glow > 0.004f)
         {
             unsigned a = (unsigned)(glow * 255.0f + 0.5f);
 
             C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE, GPU_ZERO, GPU_ONE);
-            C2D_PlainImageTint(&tint, C2D_Color32(255, 196, 128, a > 255 ? 255 : a), 1.0f);
+            C2D_PlainImageTint(&tint, C2D_Color32(255, (uint8_t)(244.0f - 21.0f * lantern),
+                                                   (uint8_t)(224.0f - 44.0f * lantern),
+                                                   a > 255 ? 255 : a), 1.0f);
             C2D_DrawImageAt((C2D_Image){&sFlashPoolTex, &whole}, x0, y0, 0, &tint,
                             2.0f * w / FLASH_LIGHT_DIM, 2.0f * h / FLASH_LIGHT_DIM);
             C2D_Flush();
@@ -10253,6 +10429,40 @@ static void VoxelFlashLight(void)
     if (y1 < CTR_GAME_HEIGHT) C2D_DrawRectSolid(0, y1, 0, CTR_GAME_WIDTH, CTR_GAME_HEIGHT - y1, dark);
     if (x0 > 0.0f) C2D_DrawRectSolid(0, y0, 0, x0, y1 - y0, dark);
     if (x1 < CTR_GAME_WIDTH) C2D_DrawRectSolid(x1, y0, 0, CTR_GAME_WIDTH - x1, y1 - y0, dark);
+    C2D_Flush();
+    BlendForget();
+}
+
+/* Blend the game's orb colour over the voxel world. The GBA opens WIN0
+ * line by line, then keeps the whole field tinted while BLDALPHA fades out.
+ * Scale those 240x160 window rows across the actual 400x240 viewport so the
+ * world does not end at the old GBA rectangle. */
+static void VoxelOrbEffect(void)
+{
+    unsigned alpha = Reg(0x52);
+    unsigned eva = VoxelOrbWeight(alpha & 31);
+    unsigned evb = VoxelOrbWeight((alpha >> 8) & 31);
+    uint32_t rgba = CtrVideo_RGBA8(sMemory.palette[15 * 16 + 1], true);
+    uint32_t colour = C2D_Color32(rgba >> 24, rgba >> 16, rgba >> 8, 255);
+
+    C2D_Flush();
+    C2D_ViewReset();
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_CONSTANT_COLOR,
+                   GPU_CONSTANT_ALPHA, GPU_ONE, GPU_ZERO);
+    C3D_BlendingColor(C2D_Color32(eva, eva, eva, evb));
+    if (sLineWindows.windows & 1u)
+    {
+        for (unsigned y = 0, next; y < 160; y = next)
+        {
+            unsigned across = sLineWindows.across[0][y];
+            VoxelOrbBand band;
+            for (next = y + 1; next < 160 && sLineWindows.across[0][next] == across; ++next) {}
+            if (VoxelOrbWindowBand(across, y, next, CTR_GAME_WIDTH, CTR_GAME_HEIGHT, &band))
+                C2D_DrawRectSolid(band.x, band.y, 0, band.width, band.height, colour);
+        }
+    }
+    else
+        C2D_DrawRectSolid(0, 0, 0, CTR_GAME_WIDTH, CTR_GAME_HEIGHT, colour);
     C2D_Flush();
     BlendForget();
 }
@@ -10293,7 +10503,10 @@ static void ComposeVoxelOverlay(void)
     BlendForget();
     /* Text windows and prompts must stay above the precipitation. */
     sLayerOrigin = (sFieldBanner ? 0.0f : CTR_FIELD_UI_SHIFT) + (float)eyeShift;
-    Layers(1u << 0);
+    if (sOrbEffect)
+        VoxelOrbEffect();
+    else
+        Layers(1u << 0);
     sLayerOrigin = 0.0f;
     sOverlayEyeShift = eyeShift;
     sVoxelObjPass = VOXEL_OBJ_SCREEN;
@@ -10443,6 +10656,8 @@ static void RenderVoxelTo(C3D_RenderTarget *target, int eye, uint32_t clear, boo
     C2D_DrawImageAt((C2D_Image){picture, &logical}, 0, 0, 0, NULL, 1, 1);
     if (bloom > 0.005f)
         VoxelBloomCompose(bloom);
+    VoxelFilmBurn();
+    VoxelWaterNoise();
     VoxelGloom();
     VoxelFlashLight();
     if (!(Reg(0) & 128)) ComposeVoxelOverlay();
@@ -12461,6 +12676,7 @@ void CtrVideo_Present(void)
     }
     sVramAsked = sPlaneReleaseAsked;
     sPlaneReleaseAsked = sPlaneShrinkAsked = false;
+    AtlasLayerRecoveryManage();
     if (sLeavesShown && sLeavesTex[0].data && sStats.frames - sLeavesUsed > 120)
     {
         LeavesRelease();

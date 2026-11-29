@@ -88,6 +88,7 @@ static const OptRowDef sRowsScene[] = {
 };
 static const OptRowDef sRowsRules[] = {
     EXTRA_ROW("move_split"),
+    EXTRA_ROW("type_hints"),
     EXTRA_ROW("ivs_evs"),
     EXTRA_ROW("infinite_tms"),
 };

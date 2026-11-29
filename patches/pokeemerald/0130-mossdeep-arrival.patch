@@ -1,0 +1,48 @@
+--- a/data/maps/MossdeepCity/scripts.inc
++++ b/data/maps/MossdeepCity/scripts.inc
+@@ -69,6 +69,9 @@
+ 	end
+ 
+ MossdeepCity_EventScript_VisitedMossdeep::
++#ifdef PORT_BRIDGE
++    call_if_unset FLAG_VISITED_MOSSDEEP_CITY, MossdeepCity_CameraArrival
++#endif
+ 	setflag FLAG_VISITED_MOSSDEEP_CITY
+ 	setvar VAR_TEMP_1, 1
+ 	end
+@@ -426,3 +429,35 @@
+ 	.string "People tell me the new LEADER once\n"
+ 	.string "mentored WALLACE.$"
+ 
++
++#ifdef PORT_BRIDGE
++@ Called only when the original landing event first marks Mossdeep visited.
++MossdeepCity_CameraArrival:
++    lockall
++    delay 60
++    camera_scene
++    @ Sweep from the Space Center across the island to the Gym.
++    camera_anchor 64, 15
++    camera_view 1, 150, 48, 10
++    waitcamera
++    camera_hold 60
++    camera_anchor 38, 9
++    camera_view 360, 120, 45, 5
++    waitcamera
++    @ A closer Mart cut punctuates the long move before returning.
++    camera_anchor 37, 18
++    camera_view 1, 105, 45, -5
++    waitcamera
++    camera_view 120, 110, 45, 10
++    waitcamera
++    @ Pull back over the island before returning to the landing.
++    camera_anchor 45, 17
++    camera_view 240, 260, 55, 0
++    waitcamera
++    camera_hold 60
++    camera_return 120
++    waitcamera
++    camera_end
++    releaseall
++    return
++#endif

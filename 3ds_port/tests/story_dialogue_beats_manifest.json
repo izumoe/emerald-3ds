@@ -1,0 +1,174 @@
+[
+  {
+    "map": "EverGrandeCity_SidneysRoom",
+    "label": "EverGrandeCity_SidneysRoom_Text_IntroSpeech",
+    "needle": "All right! You and me",
+    "reason": "Sidney turns his welcome into a direct challenge."
+  },
+  {
+    "map": "EverGrandeCity_DrakesRoom",
+    "label": "EverGrandeCity_DrakesRoom_Text_IntroSpeech",
+    "needle": "For us to battle with",
+    "reason": "Drake moves from reflection to his question."
+  },
+  {
+    "map": "EverGrandeCity_PhoebesRoom",
+    "label": "EverGrandeCity_PhoebesRoom_Text_IntroSpeech",
+    "needle": "So, come on, just try",
+    "reason": "Phoebe moves from her ghost bond to the challenge."
+  },
+  {
+    "map": "EverGrandeCity_ChampionsRoom",
+    "label": "EverGrandeCity_ChampionsRoom_Text_IntroSpeech",
+    "needle": "And this is where your achievements",
+    "reason": "Wallace finishes his reflection and frames the championship."
+  },
+  {
+    "map": "VictoryRoad_1F",
+    "label": "VictoryRoad_1F_Text_WallyNotGoingToLoseAnymore",
+    "needle": "But I'm not going to lose anymore!",
+    "reason": "Wally shifts from gratitude to resolve; restore his approach selector."
+  },
+  {
+    "map": "MagmaHideout_4F",
+    "label": "MagmaHideout_4F_Text_MaxieOhItWasYou",
+    "needle": "I get it now!",
+    "reason": "Maxie turns his suspicion into an accusation."
+  },
+  {
+    "map": "SeafloorCavern_Room9",
+    "label": "SeafloorCavern_Room9_Text_ArchieYouMustDisappear",
+    "needle": "For the realization of my dream",
+    "reason": "Archie threatens the player; restore all live actor registers."
+  },
+  {
+    "map": "SkyPillar_Outside",
+    "label": "SkyPillar_Outside_Text_OpenedDoorToSkyPillar",
+    "needle": "I've opened the locked door",
+    "reason": "Wallace switches from apology to the opened door."
+  },
+  {
+    "map": "SootopolisCity",
+    "label": "SootopolisCity_Text_InvolvedWithCrisisComeWithMe",
+    "needle": "…{PLAYER}{KUN}.",
+    "reason": "Steven turns from the crisis to the player."
+  },
+  {
+    "map": "MauvilleCity_Gym",
+    "label": "MauvilleCity_Gym_Text_WattsonIntro",
+    "needle": "Wahahahah!",
+    "reason": "Wattson reacts to the player and turns the joke into a challenge.",
+    "gate": "MauvilleCity_Gym_CameraOriginalWattson",
+    "trainer": "TRAINER_WATTSON_1"
+  },
+  {
+    "map": "SootopolisCity_Gym_1F",
+    "label": "SootopolisCity_Gym_1F_Text_JuanIntro",
+    "needle": "Ah, but enough chatter.",
+    "reason": "Juan ends his backstory and invites the match.",
+    "gate": "SootopolisGym_CameraOriginalJuan",
+    "trainer": "TRAINER_JUAN_1"
+  },
+  {
+    "map": "LavaridgeTown_Gym_1F",
+    "label": "LavaridgeTown_Gym_1F_Text_FlanneryIntro",
+    "needle": "With skills inherited from my grand-",
+    "reason": "Flannery gathers confidence for her final challenge.",
+    "gate": "LavaridgeTown_Gym_1F_CameraOriginalFlannery",
+    "trainer": "TRAINER_FLANNERY_1"
+  },
+  {
+    "map": "MtChimney",
+    "label": "MtChimney_Text_MaxieIntro",
+    "needle": "And for that, we need the power",
+    "reason": "Maxie shifts from his ideology to the mountain and his threat."
+  },
+  {
+    "map": "SlateportCity_OceanicMuseum_2F",
+    "label": "SlateportCity_OceanicMuseum_2F_Text_ArchieWarning",
+    "needle": "POKéMON, people… All life depends on",
+    "reason": "Archie switches from suspicion to explaining his cause."
+  },
+  {
+    "map": "RustboroCity_DevonCorp_3F",
+    "label": "RustboroCity_DevonCorp_3F_Text_MrStoneIHaveFavor",
+    "needle": "I have a favor to ask",
+    "reason": "Mr. Stone changes from thanking the player to asking a favor."
+  },
+  {
+    "map": "MtPyre_Summit",
+    "label": "MtPyre_Summit_Text_BothOrbsTakenMagmaLeftThis",
+    "needle": "Well, in their haste, they left this",
+    "reason": "The elder turns from the stolen orbs to the item she offers."
+  },
+  {
+    "map": "PetalburgCity_Gym",
+    "label": "PetalburgCity_Gym_Text_DadYoureHereWithYourPokemon",
+    "needle": "Oh, I see.",
+    "reason": "Norman notices the player has a Pokémon and changes the subject."
+  },
+  {
+    "map": "PetalburgCity_Gym",
+    "label": "PetalburgCity_Gym_Text_DadGoCollectBadges",
+    "needle": "Of course, I'm a GYM LEADER, too.",
+    "reason": "Norman turns from advice to their future battle."
+  },
+  {
+    "map": "PetalburgCity_WallysHouse",
+    "label": "PetalburgCity_WallysHouse_Text_PleaseExcuseUs",
+    "needle": "This isn't a bribe or anything, but",
+    "reason": "Wally’s father moves from thanks to the gift."
+  },
+  {
+    "map": "Route103",
+    "label": "Route103_Text_MayLetsBattle",
+    "needle": "Since we're here, let's have a quick",
+    "reason": "May turns the reunion into a challenge."
+  },
+  {
+    "map": "Route103",
+    "label": "Route103_Text_BrendanLetsBattle",
+    "needle": "Since we're here, how about a little",
+    "reason": "Brendan turns the reunion into a challenge."
+  },
+  {
+    "map": "RustboroCity_DevonCorp_3F",
+    "label": "RustboroCity_DevonCorp_3F_Text_MrStoneExplainPokenavRestUp",
+    "needle": "By the way, I've heard that sinister",
+    "reason": "Mr. Stone changes from the device to the warning."
+  },
+  {
+    "map": "MtChimney",
+    "label": "MtChimney_Text_ArchieThankYou",
+    "needle": "But… You…",
+    "reason": "Archie turns from thanks to questioning the player."
+  },
+  {
+    "map": "Route120",
+    "label": "Route120_Text_StevenGreeting",
+    "needle": "No, no. Rather than describing it,",
+    "reason": "Steven chooses to demonstrate the unseen obstacle.",
+    "message_type": "MSGBOX_YESNO"
+  },
+  {
+    "map": "MauvilleCity",
+    "label": "MauvilleCity_Text_WallyWillYouBattleMe",
+    "needle": "{PLAYER}, please, will you have",
+    "reason": "Wally addresses the player with his request.",
+    "message_type": "MSGBOX_YESNO"
+  },
+  {
+    "map": "LilycoveCity",
+    "label": "LilycoveCity_Text_MayShoppingLetsBattle",
+    "needle": "I'll battle with you, so you can show",
+    "reason": "May turns the chat into a friendly challenge.",
+    "message_type": "MSGBOX_YESNO"
+  },
+  {
+    "map": "LilycoveCity",
+    "label": "LilycoveCity_Text_BrendanShoppingLetsBattle",
+    "needle": "Want to have a battle to see who's been",
+    "reason": "Brendan turns the chat into a friendly challenge.",
+    "message_type": "MSGBOX_YESNO"
+  }
+]

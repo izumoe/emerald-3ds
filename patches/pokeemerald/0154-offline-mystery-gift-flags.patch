@@ -1,0 +1,15 @@
+--- a/include/constants/flags.h
++++ b/include/constants/flags.h
+@@ -62,6 +62,12 @@
+ #define FLAG_UNUSED_0x030    0x30 // Unused Flag
+ #define FLAG_UNUSED_0x031    0x31 // Unused Flag
+ #define FLAG_UNUSED_0x032    0x32 // Unused Flag
++#ifdef PORT_BRIDGE
++// Offline Mystery Gift delivery queue; reserved by the 3DS port.
++#define FLAG_PORT_PENDING_AURORA FLAG_UNUSED_0x030
++#define FLAG_PORT_PENDING_MYSTIC FLAG_UNUSED_0x031
++#define FLAG_PORT_PENDING_EON    FLAG_UNUSED_0x032
++#endif
+ #define FLAG_UNUSED_0x033    0x33 // Unused Flag
+ #define FLAG_UNUSED_0x034    0x34 // Unused Flag
+ #define FLAG_UNUSED_0x035    0x35 // Unused Flag

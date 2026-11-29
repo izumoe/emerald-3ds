@@ -600,12 +600,12 @@ static bool ShadowOf(const VoxelMapInstance *inst, int x, int y, SignShadow *s)
     s->zMid = (float)(y - (head ? 1 : 0)) + (float)(s->low / 8) * 0.5f + 0.25f;
     {
         /* on a bridge's deck (voxel_mesh_builder.c stands it there) */
-        float deck;
+        float deck, deckShift;
 
-        if (VoxelBuildings_DeckAt(inst, x + 0.5f, y + 0.5f, 0, &deck))
+        if (VoxelBuildings_DeckTransformAt(inst, x + 0.5f, y + 0.5f, 0, &deck, &deckShift))
         {
             s->base += deck;
-            s->zMid += deck;
+            s->zMid += deckShift;
         }
     }
     return true;

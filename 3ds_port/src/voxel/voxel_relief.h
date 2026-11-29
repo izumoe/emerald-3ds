@@ -60,6 +60,8 @@ bool VoxelRelief_IsDrawn(const VoxelMapInstance *inst);
  * it (VoxelMesh_EmitBorder).
  */
 unsigned VoxelRelief_Belt(const VoxelMapInstance *inst);
+/* Fraction of the height used as a southward depth offset at this row. */
+float VoxelRelief_DepthFactor(const VoxelMapInstance *inst, float worldY);
 
 /* The cliff wall a map's cut cells hang most often (its mountains' face
  * tile), -1 if none: what a back's north face is drawn with when its own
@@ -94,8 +96,8 @@ bool VoxelRelief_EdgeFills(unsigned layoutId, unsigned i, int *metatile);
 bool VoxelRelief_IsSlope(const int16_t *grid);
 
 /* The 25 depths (pixels) the cell's points are moved south by, over its
- * map's base: its heights again, (u, h, v + h), the drawing seen at 45
- * degrees. NULL when the cell is not lifted. */
+ * map's base. Normally equal to heights for the 45-degree drawing; selected
+ * cells may carry independent depth lattices. NULL when the cell is absent. */
 const int16_t *VoxelRelief_Depth(const VoxelMapInstance *inst, int x, int y);
 
 /* Height in tiles over the base at the centre of a cell (0 when not lifted). */
@@ -150,6 +152,16 @@ float VoxelRelief_DrawnTop(const VoxelMapInstance *inst);
  * back when it looks down more steeply than the drawing.
  */
 #define VOXEL_RELIEF_NO_VARIANT 0xFFFF
+/* A hand-modelled shelf has ordinary artwork on its level portions and the
+ * wall metatile on its steep risers. Encoded as the reserved flags byte 255;
+ * VoxelRelief_Cut expands it beyond the existing eight flag bits. */
+#define VOXEL_RELIEF_SHELF_MATERIAL (1u << 16)
+/* A doorway tile is drawn upright; its low side bit distinguishes the lower
+ * half from the upper. Encoded as the reserved flags byte 254. */
+#define VOXEL_RELIEF_DOOR_CARD (1u << 17)
+/* An authored walkable flight: draw discrete treads over the smooth height
+ * lattice used by actors. Encoded as the reserved flags byte 253. */
+#define VOXEL_RELIEF_STEPS (1u << 18)
 #define VOXEL_RELIEF_GOES_ON (2u << 8)
 /* With VOXEL_RELIEF_GOES_ON_FACE too, that flank is a corner cut along its
  * rock (a band's head at the end of a rim): it goes on whole, drawn as the

@@ -275,12 +275,16 @@ void CtrVideo_ShowNoHome(void);
  * screens are composed with them.
  */
 void CtrVideo_SetLineWindow(const uint16_t *values, unsigned lines, bool both);
+/* The field orb flash temporarily uses BG0 as a blended colour layer. */
+void CtrVideo_SetOrbEffect(bool active);
 /*
  * The circle of light of a dark cave (Flash) or the Battle Pyramid, which the
  * field draws as window 0 edges line by line: its centre in the field's screen
  * coordinates (the sprites' frame) and its radius in pixels. Off with false.
  */
 void CtrVideo_SetFieldLight(bool on, int x, int y, int radius);
+/* The cave darkness is currently visible over the voxel field. */
+bool CtrVideo_FieldLightVisible(void);
 /* Where a game screen's 240x160 picture sits on the bottom screen, 1:1: the
  * window 3ds_bottom_ui.c frames. Everything else there is its canvas. */
 #define CTR_BOTTOM_WIN_X 40

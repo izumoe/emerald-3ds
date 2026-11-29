@@ -369,8 +369,10 @@ def renderer_tests(cc):
     for name in ("MoonlightColour", "TerrainTexEnv", "ReleaseGlowUnit", "HazeTexEnv", "FadeColour",
                  "FadeTexEnv", "BuildingGlowEnv", "LampTexEnv"):
         result_type = "uint32_t" if name in ("MoonlightColour", "FadeColour") else "void"
-        start = text.index("static " + result_type + " " + name + "(")
-        position = text.index("{", start) + 1
+        # Skip forward declarations and start at the actual definition.
+        match = re.search(r"static\s+" + result_type + r"\s+" + name + r"\s*\([^;{}]*\)\s*\{", text)
+        assert match, name
+        start, position = match.start(), match.end()
         depth = 1
         while depth:
             depth += (text[position] == "{") - (text[position] == "}")

@@ -25,9 +25,9 @@
  *                     what the model stands for (bit 2 * row + column)
  *   padding to 2, variants x 6: u16 layout, metatile; u8 quarters; u8 0 -
  *                     the ground variants (voxel_atlas.h)
- *   decks x 8:        u16 layout; u8 x, y, top, bottom, elevation, 0 - a
+ *   decks x 8:        u16 layout; u8 x, y, top, bottom, elevation, flags - a
  *                     bridge's deck over a cell (VoxelBuildings_DeckAt),
- *                     sorted by layout, y, x
+ *                     sorted by layout, y, x. Flag 2 makes the heights signed.
  *   conditions x 6:   u16 placement, metatile; u8 x, y - that placement
  *                     stands only while the cell (x, y) of its rectangle
  *                     holds that metatile: a beam a script switches on and
@@ -163,7 +163,7 @@ static struct
 /* An upright face looking south: its span in world x and its z (FrontAt). */
 typedef struct
 {
-    float lo, hi, z;
+    float lo, hi, z, depth;
 } FrontFace;
 
 /*
@@ -1249,8 +1249,8 @@ bool VoxelBuildings_BareVariant(const VoxelMapInstance *inst, int x, int y, int 
     return false;
 }
 
-bool VoxelBuildings_DeckAt(const VoxelMapInstance *inst, float worldX, float worldZ,
-                           unsigned elevation, float *lift)
+bool VoxelBuildings_DeckTransformAt(const VoxelMapInstance *inst, float worldX, float worldZ,
+                                    unsigned elevation, float *lift, float *depthShift)
 {
     int x, y;
     unsigned lo = 0, hi = sDeckCount, key;
@@ -1280,11 +1280,24 @@ bool VoxelBuildings_DeckAt(const VoxelMapInstance *inst, float worldX, float wor
              * deck's own elevation */
             if (d[6] != 0 && d[6] != elevation)
                 return false;
-            *lift = (d[4] + (d[5] - (float)d[4]) * f) / 16.0f;
+            float north = (d[7] & VOXEL_DECK_SIGNED_HEIGHT) ? (int8_t)d[4] : d[4];
+            float south = (d[7] & VOXEL_DECK_SIGNED_HEIGHT) ? (int8_t)d[5] : d[5];
+            float height = (north + (south - north) * f) / 16.0f;
+
+            if (lift != NULL)
+                *lift = height;
+            if (depthShift != NULL)
+                *depthShift = (d[7] & VOXEL_DECK_ZERO_DEPTH_SHIFT) ? 0.0f : height;
             return true;
         }
     }
     return false;
+}
+
+bool VoxelBuildings_DeckAt(const VoxelMapInstance *inst, float worldX, float worldZ,
+                           unsigned elevation, float *lift)
+{
+    return VoxelBuildings_DeckTransformAt(inst, worldX, worldZ, elevation, lift, NULL);
 }
 
 void VoxelBuildings_SetVariantFits(bool (*fits)(const VoxelMapInstance *inst, unsigned layout,
@@ -1347,6 +1360,8 @@ static unsigned CollectFronts(const VoxelMapInstance *inst, int x, int y, float 
 
         if (lx < 0 || ly < 0 || lx >= m->w || ly >= m->h || !PlacementLive(inst, &p[i]))
             continue;
+        float depth = VoxelRelief_CellShift(inst, inst->originX + p[i].x,
+                                           inst->originY + p[i].y + m->h - 1);
         for (uint32_t k = 0; k + 2 < m->vertexCount; k += 3)
         {
             const VoxelVertex *a = &v[k], *b = &v[k + 1], *c = &v[k + 2];
@@ -1366,13 +1381,14 @@ static unsigned CollectFronts(const VoxelMapInstance *inst, int x, int y, float 
             if ((b->x - a->x) * (c->y - a->y) - (b->y - a->y) * (c->x - a->x) <= 0.0f)
                 continue;
             {
-                FrontFace face = {lo + left, hi + left, (float)(inst->originY + p[i].y) + a->z};
+                FrontFace face = {lo + left, hi + left, (float)(inst->originY + p[i].y) + a->z, depth};
                 unsigned j;
 
                 /* A face at the same depth that meets one already found
                  * is the same front for FrontAt: one span. */
                 for (j = 0; j < found && j < max; ++j)
-                    if (out[j].z == face.z && face.lo <= out[j].hi && face.hi >= out[j].lo)
+                    if (out[j].z == face.z && out[j].depth == face.depth
+                     && face.lo <= out[j].hi && face.hi >= out[j].lo)
                     {
                         if (face.lo < out[j].lo) out[j].lo = face.lo;
                         if (face.hi > out[j].hi) out[j].hi = face.hi;
@@ -1417,8 +1433,8 @@ static const FrontCell *FrontCellAt(const VoxelMapInstance *inst, int x, int y, 
     return cell;
 }
 
-bool VoxelBuildings_FrontAt(const VoxelMapInstance *inst, int x, int y,
-                            float x0, float x1, float height, float *z)
+bool VoxelBuildings_FrontDepthAt(const VoxelMapInstance *inst, int x, int y,
+                                 float x0, float x1, float height, float *z, float *depth)
 {
     FrontFace many[64];
     const FrontCell *cell = FrontCellAt(inst, x, y, height);
@@ -1443,11 +1459,21 @@ bool VoxelBuildings_FrontAt(const VoxelMapInstance *inst, int x, int y,
         /* across the span */
         if (face[i].lo >= x1 || face[i].hi <= x0)
             continue;
-        if (!found || face[i].z > *z)
+        if (!found || face[i].z > *z || (face[i].z == *z && face[i].depth > *depth))
+        {
             *z = face[i].z;
+            *depth = face[i].depth;
+        }
         found = true;
     }
     return found;
+}
+
+bool VoxelBuildings_FrontAt(const VoxelMapInstance *inst, int x, int y,
+                            float x0, float x1, float height, float *z)
+{
+    float depth;
+    return VoxelBuildings_FrontDepthAt(inst, x, y, x0, x1, height, z, &depth);
 }
 
 bool VoxelBuildings_StaticModel(unsigned pageModel, const VoxelVertex **vertices,

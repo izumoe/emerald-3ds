@@ -1,0 +1,140 @@
+--- a/data/scripts/cable_club.inc
++++ b/data/scripts/cable_club.inc
+@@ -3,6 +3,11 @@
+ 	end
+ 
+ CableClub_EventScript_HideOrShowMysteryGiftMan::
++#ifdef PORT_BRIDGE
++	goto_if_set FLAG_PORT_PENDING_AURORA, CableClub_EventScript_ShowMysteryGiftMan
++	goto_if_set FLAG_PORT_PENDING_MYSTIC, CableClub_EventScript_ShowMysteryGiftMan
++	goto_if_set FLAG_PORT_PENDING_EON, CableClub_EventScript_ShowMysteryGiftMan
++#endif
+ 	specialvar VAR_RESULT, ShouldDistributeEonTicket
+ 	goto_if_eq VAR_RESULT, TRUE, CableClub_EventScript_ShowMysteryGiftMan
+ 	specialvar VAR_RESULT, ValidateSavedWonderCard
+@@ -19,6 +24,11 @@
+ 	return
+ 
+ CableClub_EventScript_MysteryGiftMan::
++#ifdef PORT_BRIDGE
++	goto_if_set FLAG_PORT_PENDING_AURORA, PortMysteryGift_EventScript_Aurora
++	goto_if_set FLAG_PORT_PENDING_MYSTIC, PortMysteryGift_EventScript_Mystic
++	goto_if_set FLAG_PORT_PENDING_EON, PortMysteryGift_EventScript_Eon
++#endif
+ 	specialvar VAR_RESULT, ShouldDistributeEonTicket
+ 	goto_if_eq VAR_RESULT, TRUE, CableClub_EventScript_DistributeEonTicket
+ 	goto CableClub_EventScript_TryWonderCardScript
+@@ -1529,3 +1539,113 @@
+ 	waitstate
+ 	releaseall
+ 	end
++
++#ifdef PORT_BRIDGE
++/* Selected from the offline title menu, delivered after the save is loaded. */
++PortMysteryGift_EventScript_Queued::
++	lockall
++	msgbox PortMysteryGift_Text_Queued, MSGBOX_DEFAULT
++	releaseall
++	end
++
++PortMysteryGift_EventScript_Aurora::
++	lock
++	faceplayer
++	checkitem ITEM_AURORA_TICKET
++	goto_if_eq VAR_RESULT, TRUE, PortMysteryGift_EventScript_AuroraOwned
++	goto_if_set FLAG_RECEIVED_AURORA_TICKET, PortMysteryGift_EventScript_AuroraAlready
++	goto_if_set FLAG_BATTLED_DEOXYS, PortMysteryGift_EventScript_AuroraAlready
++	checkitemspace ITEM_AURORA_TICKET
++	goto_if_eq VAR_RESULT, FALSE, PortMysteryGift_EventScript_BagFull
++	giveitem ITEM_AURORA_TICKET
++PortMysteryGift_EventScript_AuroraOwned::
++	clearflag FLAG_PORT_PENDING_AURORA
++	setflag FLAG_RECEIVED_AURORA_TICKET
++	setflag FLAG_ENABLE_SHIP_BIRTH_ISLAND
++	msgbox PortMysteryGift_Text_Aurora, MSGBOX_DEFAULT
++	release
++	end
++
++PortMysteryGift_EventScript_Mystic::
++	lock
++	faceplayer
++	checkitem ITEM_MYSTIC_TICKET
++	goto_if_eq VAR_RESULT, TRUE, PortMysteryGift_EventScript_MysticOwned
++	goto_if_set FLAG_RECEIVED_MYSTIC_TICKET, PortMysteryGift_EventScript_MysticAlready
++	checkitemspace ITEM_MYSTIC_TICKET
++	goto_if_eq VAR_RESULT, FALSE, PortMysteryGift_EventScript_BagFull
++	giveitem ITEM_MYSTIC_TICKET
++PortMysteryGift_EventScript_MysticOwned::
++	clearflag FLAG_PORT_PENDING_MYSTIC
++	setflag FLAG_RECEIVED_MYSTIC_TICKET
++	setflag FLAG_ENABLE_SHIP_NAVEL_ROCK
++	msgbox PortMysteryGift_Text_Mystic, MSGBOX_DEFAULT
++	release
++	end
++
++PortMysteryGift_EventScript_Eon::
++	lock
++	faceplayer
++	checkitem ITEM_EON_TICKET
++	goto_if_eq VAR_RESULT, TRUE, PortMysteryGift_EventScript_EonOwned
++	goto_if_set FLAG_ENABLE_SHIP_SOUTHERN_ISLAND, PortMysteryGift_EventScript_EonAlready
++	checkitemspace ITEM_EON_TICKET
++	goto_if_eq VAR_RESULT, FALSE, PortMysteryGift_EventScript_BagFull
++	giveitem ITEM_EON_TICKET
++PortMysteryGift_EventScript_EonOwned::
++	clearflag FLAG_PORT_PENDING_EON
++	setflag FLAG_ENABLE_SHIP_SOUTHERN_ISLAND
++	msgbox PortMysteryGift_Text_Eon, MSGBOX_DEFAULT
++	release
++	end
++
++PortMysteryGift_EventScript_AuroraAlready::
++	clearflag FLAG_PORT_PENDING_AURORA
++	goto PortMysteryGift_EventScript_AlreadyReceived
++
++PortMysteryGift_EventScript_MysticAlready::
++	clearflag FLAG_PORT_PENDING_MYSTIC
++	goto PortMysteryGift_EventScript_AlreadyReceived
++
++PortMysteryGift_EventScript_EonAlready::
++	clearflag FLAG_PORT_PENDING_EON
++	goto PortMysteryGift_EventScript_AlreadyReceived
++
++PortMysteryGift_EventScript_AlreadyReceived::
++	msgbox PortMysteryGift_Text_AlreadyReceived, MSGBOX_DEFAULT
++	release
++	end
++
++PortMysteryGift_EventScript_BagFull::
++	msgbox PortMysteryGift_Text_BagFull, MSGBOX_DEFAULT
++	release
++	end
++
++PortMysteryGift_Text_Queued:
++	.string "Your gift is ready for pickup!\p"
++	.string "Visit the delivery man upstairs in\n"
++	.string "a POKéMON CENTER.\p"
++	.string "Save your game to keep it ready.$"
++
++PortMysteryGift_Text_Aurora:
++	.string "You received the AURORATICKET!\p"
++	.string "Take it to the LILYCOVE port.\p"
++	.string "Remember to save your game.$"
++
++PortMysteryGift_Text_Mystic:
++	.string "You received the MYSTICTICKET!\p"
++	.string "Take it to the LILYCOVE port.\p"
++	.string "Remember to save your game.$"
++
++PortMysteryGift_Text_Eon:
++	.string "You received the EON TICKET!\p"
++	.string "Take it to the LILYCOVE port.\p"
++	.string "Remember to save your game.$"
++
++PortMysteryGift_Text_AlreadyReceived:
++	.string "You have already received this gift.$"
++
++PortMysteryGift_Text_BagFull:
++	.string "There is no room for this gift.\p"
++	.string "Make room in your BAG, then try again.$"
++#endif

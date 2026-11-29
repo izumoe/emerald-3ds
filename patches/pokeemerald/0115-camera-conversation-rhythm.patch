@@ -1,0 +1,263 @@
+--- a/data/maps/AquaHideout_B2F/scripts.inc
++++ b/data/maps/AquaHideout_B2F/scripts.inc
+@@ -31,7 +31,6 @@
+     camera_height 8
+     camera_orbit 72, 60, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
+     camera_reveal MAP_AQUA_HIDEOUT_B2F, LOCALID_PLAYER, LOCALID_AQUA_HIDEOUT_MATT, 55, -4, -35
+ AquaHideout_CameraOriginalMatt:
+ #endif
+--- a/data/maps/CaveOfOrigin_B1F/scripts.inc
++++ b/data/maps/CaveOfOrigin_B1F/scripts.inc
+@@ -9,7 +9,7 @@
+     camera_height 8
+     camera_orbit 72, 60, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
++    camera_orbit 720, 55, -4, 125
+ #endif
+ 	msgbox CaveOfOrigin_B1F_Text_WallaceStory, MSGBOX_DEFAULT
+ 	closemessage
+--- a/data/maps/EverGrandeCity_ChampionsRoom/scripts.inc
++++ b/data/maps/EverGrandeCity_ChampionsRoom/scripts.inc
+@@ -122,7 +122,6 @@
+     camera_height 8
+     camera_orbit 72, 60, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
+ #endif
+ 	msgbox EverGrandeCity_ChampionsRoom_Text_BirchArriveRatePokedex, MSGBOX_DEFAULT
+ 	call ProfBirch_EventScript_RatePokedex
+--- a/data/maps/EverGrandeCity_DrakesRoom/scripts.inc
++++ b/data/maps/EverGrandeCity_DrakesRoom/scripts.inc
+@@ -46,7 +46,6 @@
+     camera_height 8
+     camera_orbit 72, 55, -4, 55
+     waitcamera
+-    camera_orbit 1320, 55, -4, 70
+     camera_reveal MAP_EVER_GRANDE_CITY_DRAKES_ROOM, LOCALID_PLAYER, 1, 55, -4, 35
+ #endif
+ 	playbgm MUS_ENCOUNTER_ELITE_FOUR, FALSE
+--- a/data/maps/EverGrandeCity_GlaciasRoom/scripts.inc
++++ b/data/maps/EverGrandeCity_GlaciasRoom/scripts.inc
+@@ -45,7 +45,7 @@
+     camera_height 8
+     camera_orbit 72, 55, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
++    camera_orbit 600, 50, -4, 125
+     camera_reveal MAP_EVER_GRANDE_CITY_GLACIAS_ROOM, LOCALID_PLAYER, 1, 55, -4, -35
+ #endif
+ 	playbgm MUS_ENCOUNTER_ELITE_FOUR, FALSE
+--- a/data/maps/EverGrandeCity_SidneysRoom/scripts.inc
++++ b/data/maps/EverGrandeCity_SidneysRoom/scripts.inc
+@@ -51,7 +51,6 @@
+     camera_height 8
+     camera_orbit 72, 55, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
+     camera_reveal MAP_EVER_GRANDE_CITY_SIDNEYS_ROOM, LOCALID_PLAYER, 1, 55, -4, -35
+ #endif
+ 	playbgm MUS_ENCOUNTER_ELITE_FOUR, FALSE
+--- a/data/maps/LavaridgeTown/scripts.inc
++++ b/data/maps/LavaridgeTown/scripts.inc
+@@ -59,7 +59,6 @@
+     camera_height 8
+     camera_orbit 72, 55, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
+     copyvar VAR_0x8008, VAR_TEMP_6
+ #endif
+ 	checkplayergender
+--- a/data/maps/MagmaHideout_4F/scripts.inc
++++ b/data/maps/MagmaHideout_4F/scripts.inc
+@@ -57,7 +57,7 @@
+     camera_height 8
+     camera_orbit 72, 60, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
++    camera_orbit 480, 50, -4, 125
+     camera_reveal MAP_MAGMA_HIDEOUT_4F, LOCALID_PLAYER, LOCALID_MAGMA_HIDEOUT_4F_MAXIE, 55, -4, -35
+ #endif
+ 	msgbox MagmaHideout_4F_Text_MaxieOhItWasYou, MSGBOX_DEFAULT
+--- a/data/maps/MauvilleCity/scripts.inc
++++ b/data/maps/MauvilleCity/scripts.inc
+@@ -135,7 +135,6 @@
+     camera_height 8
+     camera_orbit 60, 55, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
+ #endif
+ 	msgbox MauvilleCity_Text_UncleVisitUsSometime, MSGBOX_DEFAULT
+ 	closemessage
+@@ -168,7 +167,6 @@
+     camera_height 8
+     camera_orbit 60, 55, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
+ #endif
+ 	msgbox MauvilleCity_Text_UncleVisitUsSometime, MSGBOX_DEFAULT
+ 	closemessage
+@@ -201,7 +199,7 @@
+     camera_height 8
+     camera_orbit 72, 55, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
++    camera_orbit 420, 50, -4, 125
+ #endif
+ 	applymovement LOCALID_PLAYER, Common_Movement_WalkInPlaceFasterDown
+ 	waitmovement 0
+@@ -278,7 +276,6 @@
+     camera_height 8
+     camera_orbit 72, 55, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
+ #endif
+ 	applymovement LOCALID_MAUVILLE_WALLY, Common_Movement_FacePlayer
+ 	waitmovement 0
+--- a/data/maps/MossdeepCity_SpaceCenter_2F/scripts.inc
++++ b/data/maps/MossdeepCity_SpaceCenter_2F/scripts.inc
+@@ -185,9 +185,8 @@
+     camera_height 8
+     camera_orbit 72, 60, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
+ #endif
+ 	msgbox MossdeepCity_SpaceCenter_2F_Text_StevenWhyStealRocketFuel, MSGBOX_DEFAULT
+ 	msgbox MossdeepCity_SpaceCenter_2F_Text_MaxieUseFuelToEruptVolcano, MSGBOX_DEFAULT
+ 	closemessage
+ #ifdef PORT_BRIDGE
+--- a/data/maps/MtPyre_Summit/scripts.inc
++++ b/data/maps/MtPyre_Summit/scripts.inc
+@@ -70,7 +70,6 @@
+     camera_height 8
+     camera_orbit 72, 55, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
+ #endif
+ 	msgbox MtPyre_Summit_Text_BothOrbsTakenMagmaLeftThis, MSGBOX_DEFAULT
+ 	giveitem ITEM_MAGMA_EMBLEM
+--- a/data/maps/Route120/scripts.inc
++++ b/data/maps/Route120/scripts.inc
+@@ -160,7 +160,7 @@
+     camera_height -4
+     camera_orbit 72, 60, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
++    camera_orbit 600, 55, -4, 125
+ #endif
+ 	goto_if_set FLAG_NOT_READY_FOR_BATTLE_ROUTE_120, Route120_EventScript_StevenAskReadyForBattle
+ 	msgbox Route120_Text_StevenGreeting, MSGBOX_YESNO
+@@ -235,7 +235,6 @@
+     camera_height -4
+     camera_orbit 72, 55, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
+ #endif
+ 	msgbox Route120_Text_StevenGiveDevonScope, MSGBOX_DEFAULT
+ 	giveitem ITEM_DEVON_SCOPE
+--- a/data/maps/SeafloorCavern_Room9/scripts.inc
++++ b/data/maps/SeafloorCavern_Room9/scripts.inc
+@@ -30,7 +30,7 @@
+     camera_height 8
+     camera_orbit 72, 60, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
++    camera_orbit 480, 50, -4, 125
+     camera_reveal MAP_SEAFLOOR_CAVERN_ROOM9, LOCALID_PLAYER, LOCALID_SEAFLOOR_CAVERN_ARCHIE, 55, -4, -35
+     setvar VAR_0x8004, LOCALID_SEAFLOOR_CAVERN_ARCHIE
+     setvar VAR_0x8005, LOCALID_SEAFLOOR_CAVERN_MAXIE
+--- a/data/maps/SkyPillar_Outside/scripts.inc
++++ b/data/maps/SkyPillar_Outside/scripts.inc
+@@ -41,7 +41,6 @@
+     camera_height 8
+     camera_orbit 72, 60, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
+ #endif
+ 	msgbox SkyPillar_Outside_Text_OpenedDoorToSkyPillar, MSGBOX_DEFAULT
+ 	closemessage
+--- a/data/maps/SlateportCity/scripts.inc
++++ b/data/maps/SlateportCity/scripts.inc
+@@ -565,7 +565,6 @@
+     camera_height 8
+     camera_orbit 72, 60, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
+ #endif
+ 	msgbox SlateportCity_Text_SternWhewFirstInterview, MSGBOX_DEFAULT
+ 	applymovement LOCALID_SLATEPORT_CAPT_STERN, Common_Movement_WalkInPlaceFasterUp
+--- a/data/maps/SlateportCity_Harbor/scripts.inc
++++ b/data/maps/SlateportCity_Harbor/scripts.inc
+@@ -58,7 +58,7 @@
+     camera_height 8
+     camera_orbit 72, 60, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
++    camera_orbit 480, 50, -4, 125
+     copyvar VAR_0x8008, VAR_TEMP_6
+ #endif
+ 	msgbox SlateportCity_Harbor_Text_ArchieYouAgainHideoutInLilycove, MSGBOX_DEFAULT
+@@ -89,7 +89,6 @@
+     camera_height 8
+     camera_orbit 72, 55, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
+ #endif
+ 	msgbox SlateportCity_Harbor_Text_CaptSternWhyStealMySubmarine, MSGBOX_DEFAULT
+ 	closemessage
+--- a/data/maps/SlateportCity_OceanicMuseum_2F/scripts.inc
++++ b/data/maps/SlateportCity_OceanicMuseum_2F/scripts.inc
+@@ -10,7 +10,6 @@
+     camera_height 8
+     camera_orbit 72, 60, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
+ #endif
+ 	msgbox SlateportCity_OceanicMuseum_2F_Text_ThankYouForTheParts, MSGBOX_DEFAULT
+ 	closemessage
+@@ -30,7 +29,6 @@
+     camera_height 8
+     camera_orbit 72, 55, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
+ #endif
+ 	call_if_eq VAR_FACING, DIR_SOUTH, SlateportCity_OceanicMuseum_2F_EventScript_PlayerFaceGrunts
+ 	call_if_eq VAR_FACING, DIR_EAST, SlateportCity_OceanicMuseum_2F_EventScript_PlayerFaceGrunts
+@@ -58,7 +56,6 @@
+     camera_height 8
+     camera_orbit 72, 55, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
+ #endif
+ 	msgbox SlateportCity_OceanicMuseum_2F_Text_LetMeTakeCareOfThis, MSGBOX_DEFAULT
+ #ifdef PORT_BRIDGE
+@@ -86,7 +83,7 @@
+     camera_height 8
+     camera_orbit 72, 55, -4, 125
+     waitcamera
+-    camera_orbit 1320, 50, -4, 145
++    camera_orbit 480, 50, -4, 125
+ #endif
+ 	msgbox SlateportCity_OceanicMuseum_2F_Text_ArchieWarning, MSGBOX_DEFAULT
+ 	closemessage
+@@ -106,7 +103,6 @@
+     camera_height 8
+     camera_orbit 72, 55, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
+ #endif
+ 	msgbox SlateportCity_OceanicMuseum_2F_Text_SternThankYouForSavingUs, MSGBOX_DEFAULT
+ 	setvar VAR_0x8004, ITEM_DEVON_GOODS
+--- a/data/maps/SootopolisCity/scripts.inc
++++ b/data/maps/SootopolisCity/scripts.inc
+@@ -909,7 +909,7 @@
+     camera_height 8
+     camera_orbit 72, 60, -4, 125
+     waitcamera
+-    camera_orbit 1320, 55, -4, 145
++    camera_orbit 600, 55, -4, 125
+ #endif
+ 	msgbox SootopolisCity_Text_InvolvedWithCrisisComeWithMe, MSGBOX_DEFAULT
+ 	closemessage

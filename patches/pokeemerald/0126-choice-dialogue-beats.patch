@@ -1,0 +1,153 @@
+--- a/data/maps/Route120/scripts.inc
++++ b/data/maps/Route120/scripts.inc
+@@ -164,7 +164,14 @@
+     camera_orbit 600, 55, -4, 125
+ #endif
+ 	goto_if_set FLAG_NOT_READY_FOR_BATTLE_ROUTE_120, Route120_EventScript_StevenAskReadyForBattle
++#ifdef PORT_BRIDGE
++    msgbox Route120_Text_StevenGreeting_CameraSetup, MSGBOX_DEFAULT
++    @ Steven chooses to demonstrate the unseen obstacle.
++    camera_orbit 210, 55, -8, 145
++    msgbox Route120_Text_StevenGreeting_CameraTurn, MSGBOX_YESNO
++#else
+ 	msgbox Route120_Text_StevenGreeting, MSGBOX_YESNO
++#endif
+ 	goto_if_eq VAR_RESULT, NO, Route120_EventScript_StevenNotReady
+ 	goto Route120_EventScript_StevenBattleKecleon
+ 	end
+@@ -410,6 +417,23 @@
+ 	.string "{PLAYER}{KUN}, are your POKéMON ready for\n"
+ 	.string "battle?$"
+ 
++#ifdef PORT_BRIDGE
++Route120_Text_StevenGreeting_CameraSetup:
++	.string "STEVEN: Hm? {PLAYER}{KUN}, hi.\n"
++	.string "It's been a while.\p"
++	.string "There's something here that you can't\n"
++	.string "see, right?\p"
++	.string "Now, if I were to use this device on\n"
++	.string "the invisible obstacle…$"
++
++Route120_Text_StevenGreeting_CameraTurn:
++	.string "No, no. Rather than describing it,\n"
++	.string "I should just show you.\l"
++	.string "That would be more fun.\p"
++	.string "{PLAYER}{KUN}, are your POKéMON ready for\n"
++	.string "battle?$"
++#endif
++
+ Route120_Text_StevenIllWaitHere:
+ 	.string "STEVEN: No?\p"
+ 	.string "I'll wait here, so you can get ready.$"
+--- a/data/maps/MauvilleCity/scripts.inc
++++ b/data/maps/MauvilleCity/scripts.inc
+@@ -106,7 +106,14 @@
+ 	waitmovement 0
+ 	applymovement LOCALID_MAUVILLE_WALLY, Common_Movement_Delay48
+ 	waitmovement 0
++#ifdef PORT_BRIDGE
++    msgbox MauvilleCity_Text_WallyWillYouBattleMe_CameraSetup, MSGBOX_DEFAULT
++    @ Wally addresses the player with his request.
++    camera_orbit 180, 55, -8, 35
++    msgbox MauvilleCity_Text_WallyWillYouBattleMe_CameraTurn, MSGBOX_YESNO
++#else
+ 	msgbox MauvilleCity_Text_WallyWillYouBattleMe, MSGBOX_YESNO
++#endif
+ 	goto MauvilleCity_EventScript_BattleWallyPrompt
+ 	end
+ 
+@@ -549,6 +556,19 @@
+ 	.string "understand that.\p"
+ 	.string "{PLAYER}, please, will you have\n"
+ 	.string "a battle with me?$"
++
++#ifdef PORT_BRIDGE
++MauvilleCity_Text_WallyWillYouBattleMe_CameraSetup:
++	.string "WALLY: Oh! Hi, {PLAYER}!\p"
++	.string "I've gotten a lot stronger since\n"
++	.string "we met.\p"
++	.string "{PLAYER}, I want you and my UNCLE to\n"
++	.string "understand that.$"
++
++MauvilleCity_Text_WallyWillYouBattleMe_CameraTurn:
++	.string "{PLAYER}, please, will you have\n"
++	.string "a battle with me?$"
++#endif
+ 
+ MauvilleCity_Text_WallyMyUncleWontKnowImStrong:
+ 	.string "WALLY: Oh… If you won't battle me,\n"
+--- a/data/maps/LilycoveCity/scripts.inc
++++ b/data/maps/LilycoveCity/scripts.inc
+@@ -263,7 +263,14 @@
+ 	return
+ 
+ LilycoveCity_EventScript_MayAskToBattle::
++#ifdef PORT_BRIDGE
++    msgbox LilycoveCity_Text_MayShoppingLetsBattle_CameraSetup, MSGBOX_DEFAULT
++    @ May turns the chat into a friendly challenge.
++    camera_orbit 180, 50, -8, 35
++    msgbox LilycoveCity_Text_MayShoppingLetsBattle_CameraTurn, MSGBOX_YESNO
++#else
+ 	msgbox LilycoveCity_Text_MayShoppingLetsBattle, MSGBOX_YESNO
++#endif
+ 	return
+ 
+ LilycoveCity_EventScript_DeclineMayBattle::
+@@ -299,7 +306,14 @@
+ 	return
+ 
+ LilycoveCity_EventScript_BrendanAskToBattle::
++#ifdef PORT_BRIDGE
++    msgbox LilycoveCity_Text_BrendanShoppingLetsBattle_CameraSetup, MSGBOX_DEFAULT
++    @ Brendan turns the chat into a friendly challenge.
++    camera_orbit 180, 50, -8, 35
++    msgbox LilycoveCity_Text_BrendanShoppingLetsBattle_CameraTurn, MSGBOX_YESNO
++#else
+ 	msgbox LilycoveCity_Text_BrendanShoppingLetsBattle, MSGBOX_YESNO
++#endif
+ 	return
+ 
+ LilycoveCity_EventScript_DeclineBrendanBattle::
+@@ -459,6 +473,23 @@
+ 	.string "I'll battle with you, so you can show\n"
+ 	.string "me your POKéMON, {PLAYER}{KUN}.$"
+ 
++#ifdef PORT_BRIDGE
++LilycoveCity_Text_MayShoppingLetsBattle_CameraSetup:
++	.string "MAY: Oh, hey?\n"
++	.string "{PLAYER}{KUN}, are you shopping, too?\p"
++	.string "I bought a whole bunch of DOLLS and\n"
++	.string "POSTERS.\p"
++	.string "Of course, I've also caught a lot of\n"
++	.string "POKéMON, and I'm raising them\l"
++	.string "properly, too.\p"
++	.string "Actually, I'm more worried if you're\n"
++	.string "raising POKéMON properly, {PLAYER}{KUN}.$"
++
++LilycoveCity_Text_MayShoppingLetsBattle_CameraTurn:
++	.string "I'll battle with you, so you can show\n"
++	.string "me your POKéMON, {PLAYER}{KUN}.$"
++#endif
++
+ LilycoveCity_Text_MayNotRaisingPokemon:
+ 	.string "MAY: Oh, why? {PLAYER}{KUN}, haven't you\n"
+ 	.string "been raising your POKéMON?\p"
+@@ -523,6 +554,18 @@
+ 	.string "Anyways, it's been a while.\p"
+ 	.string "Want to have a battle to see who's been\n"
+ 	.string "raising POKéMON better?$"
++
++#ifdef PORT_BRIDGE
++LilycoveCity_Text_BrendanShoppingLetsBattle_CameraSetup:
++	.string "BRENDAN: Oh, hey, it's {PLAYER}.\p"
++	.string "I'm running an errand for my dad.\n"
++	.string "No, I'm not buying any DOLLS.\p"
++	.string "Anyways, it's been a while.$"
++
++LilycoveCity_Text_BrendanShoppingLetsBattle_CameraTurn:
++	.string "Want to have a battle to see who's been\n"
++	.string "raising POKéMON better?$"
++#endif
+ 
+ LilycoveCity_Text_BrendanNoConfidence:
+ 	.string "BRENDAN: Oh, what's the matter?\n"

@@ -60,10 +60,12 @@ void VoxelEntities_Reset(void);
  * once per step no matter how smooth its damping is.
  */
 void VoxelEntities_GetPlayerWorldPos(float *worldX, float *worldZ);
+/* The game's S/N/W/E direction (1..4), or 0 if the player is unavailable. */
+unsigned VoxelEntities_PlayerFacing(void);
 /* Interpolated actor position (255 is player). Internal explicit-map refs use
  * bit 24 plus group:16, map:8, local:0 for retained cross-map actors. */
 bool VoxelEntities_GetLocalWorldPos(unsigned localId, float *x, float *z, float *ground);
-/* Upright rendered bounds: cell centre, relief/model push, opaque sprite height. */
+/* Upright rendered bounds: visual anchor, relief/model push, opaque sprite height. */
 bool VoxelEntities_GetCameraBounds(unsigned localId,const VoxelCamera *camera,
                                    float *x,float *y,float *z,float *halfWidth,float *height);
 

@@ -92,7 +92,9 @@ def dump(layout_id):
 
 def relief_cuts():
     """[(layout, metatile, rows)] of relief.bin's cut variants."""
-    blob = open(RELIEF, "rb").read()
+    # The C scene dump honors this override; use the same pack for the
+    # viewer's texture lookup or reordered cut indices show unrelated art.
+    blob = open(os.environ.get("VOXEL_RELIEF", RELIEF), "rb").read()
     at = struct.unpack_from("<I", blob, len(blob) - 8)[0]
     nv, _ = struct.unpack_from("<HH", blob, at)
     out = []
@@ -106,7 +108,9 @@ def relief_cuts():
 
 def building_variants():
     """[(layout, metatile, quarters)] of buildings.bin's ground variants."""
-    b = open(os.path.join(PORT, "romfs", "voxel", "buildings.bin"), "rb").read()
+    # Match the pack read by the C scene dump, including isolated previews.
+    path = os.environ.get("VOXEL_BUILDINGS") or os.path.join(PORT, "romfs", "voxel", "buildings.bin")
+    b = open(path, "rb").read()
     assert b[:4] in (b"VXB8", b"VXB9")
     pages, models, pmodels, places, hbytes, masks = struct.unpack_from("<6H", b, 4)
     nverts, nvar = struct.unpack_from("<IH", b, 16)

@@ -1,0 +1,113 @@
+--- a/data/maps/FortreeCity/scripts.inc
++++ b/data/maps/FortreeCity/scripts.inc
+@@ -1,9 +1,16 @@
+ FortreeCity_MapScripts::
+ 	map_script MAP_SCRIPT_ON_TRANSITION, FortreeCity_OnTransition
+ 	map_script MAP_SCRIPT_ON_RESUME, FortreeCity_OnResume
++#ifdef PORT_BRIDGE
++	map_script MAP_SCRIPT_ON_FRAME_TABLE, FortreeCity_CameraFrame
++#endif
+ 	.byte 0
+ 
+ FortreeCity_OnTransition:
++#ifdef PORT_BRIDGE
++    setvar VAR_TEMP_7, 0
++    call_if_unset FLAG_VISITED_FORTREE_CITY, FortreeCity_CameraArm
++#endif
+ 	setflag FLAG_VISITED_FORTREE_CITY
+ 	end
+ 
+@@ -154,3 +161,36 @@
+ 	.string "“The bird user taking flight into\n"
+ 	.string "the world.”$"
+ 
++
++#ifdef PORT_BRIDGE
++FortreeCity_CameraArm:
++    getplayerxy VAR_TEMP_0, VAR_TEMP_1
++    goto_if_gt VAR_TEMP_0, 3, FortreeCity_CameraArmDone
++    setvar VAR_TEMP_7, 1
++FortreeCity_CameraArmDone:
++    return
++FortreeCity_CameraFrame:
++    map_script_2 VAR_TEMP_7, 1, FortreeCity_CameraArrival
++    .short 0
++FortreeCity_CameraArrival::
++    lockall
++    setvar VAR_TEMP_7, 0
++    delay 60
++    camera_scene
++    @ Enter among the trees, then show the raised walkway and treehouses.
++    camera_anchor 5, 7
++    camera_view 1, 80, 50, 0
++    waitcamera
++    camera_view 120, 90, 52, 10
++    waitcamera
++    camera_anchor 11, 5
++    camera_view 1, 100, 50, -10
++    waitcamera
++    camera_view 150, 110, 52, 5
++    waitcamera
++    camera_return 120
++    waitcamera
++    camera_end
++    releaseall
++    end
++#endif
+--- a/data/maps/LilycoveCity/scripts.inc
++++ b/data/maps/LilycoveCity/scripts.inc
+@@ -1,9 +1,16 @@
+ LilycoveCity_MapScripts::
+ 	map_script MAP_SCRIPT_ON_TRANSITION, LilycoveCity_OnTransition
+ 	map_script MAP_SCRIPT_ON_LOAD, LilycoveCity_OnLoad
++#ifdef PORT_BRIDGE
++	map_script MAP_SCRIPT_ON_FRAME_TABLE, LilycoveCity_CameraFrame
++#endif
+ 	.byte 0
+ 
+ LilycoveCity_OnTransition:
++#ifdef PORT_BRIDGE
++    setvar VAR_TEMP_7, 0
++    call_if_unset FLAG_VISITED_LILYCOVE_CITY, LilycoveCity_CameraArm
++#endif
+ 	setflag FLAG_VISITED_LILYCOVE_CITY
+ 	setvar VAR_CONTEST_HALL_STATE, 0
+ 	setflag FLAG_HIDE_LILYCOVE_CONTEST_HALL_REPORTER
+@@ -836,3 +843,37 @@
+ 	.string "POKéMON as soon as we arrived.\p"
+ 	.string "I mean, we are totally happy!$"
+ 
++
++#ifdef PORT_BRIDGE
++LilycoveCity_CameraArm:
++    getplayerxy VAR_TEMP_0, VAR_TEMP_1
++    goto_if_gt VAR_TEMP_0, 3, LilycoveCity_CameraArmDone
++    setvar VAR_TEMP_7, 1
++LilycoveCity_CameraArmDone:
++    return
++LilycoveCity_CameraFrame:
++    map_script_2 VAR_TEMP_7, 1, LilycoveCity_CameraArrival
++    .short 0
++LilycoveCity_CameraArrival::
++    lockall
++    setvar VAR_TEMP_7, 0
++    delay 60
++    camera_scene
++    @ Hold on the museum, then move gently across the Department Store.
++    camera_anchor 11, 8
++    camera_height 24
++    camera_view 1, 130, 45, 0
++    waitcamera
++    camera_hold 75
++    camera_anchor 27, 8
++    camera_height 24
++    camera_view 1, 140, 45, 0
++    waitcamera
++    camera_view 150, 145, 46, 8
++    waitcamera
++    camera_return 120
++    waitcamera
++    camera_end
++    releaseall
++    end
++#endif

@@ -232,7 +232,7 @@ build/gamedata_image.elf: $(OBJECTS) build/linkid.o build/emerald3ds_image.specs
 build/$(TARGET)_3dsx.elf: $(TARGET).elf
 	$(DEVKITARM)/bin/arm-none-eabi-objcopy --remove-section=.rel.gamedata $< $@
 
-$(TARGET).smdh: Makefile
+$(TARGET).smdh: Makefile assets/artwork/icon.png
 	$(DEVKITPRO)/tools/bin/smdhtool --create "$(APP_TITLE)" "$(APP_DESCRIPTION)" "$(APP_AUTHOR)" assets/artwork/icon.png $@
 
 ROMFS_DATA_OUTS := $(ROMFS_ASSET_OUTS) $(ROMFS_MAP_OUT) $(ROMFS_SCRIPT_OUTS) $(ROMFS_SOUND_OUTS) \
@@ -316,6 +316,28 @@ verify: verify-night-lamps
 verify: verify-encounters
 verify: verify-field-view verify-field-fade-hold verify-voxel-overlay-depth
 verify: verify-voxel-shafts
+verify: verify-voxel-cinematic-lens
+verify: verify-voxel-atmosphere
+verify: verify-voxel-orb
+verify: verify-voxel-steven-room
+
+.PHONY: verify-voxel-steven-room
+verify-voxel-steven-room:
+	"$(PYTHON)" tests/voxel_steven_room_test.py
+
+.PHONY: verify-voxel-atmosphere
+verify-voxel-atmosphere: build/voxel_atmosphere_test$(EXESUFFIX)
+	./$<
+build/voxel_atmosphere_test$(EXESUFFIX): tests/voxel_atmosphere_test.c src/voxel/voxel_atmosphere.h
+	@mkdir -p build
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Isrc/voxel $< -lm -o $@
+
+.PHONY: verify-voxel-orb
+verify-voxel-orb: build/voxel_orb_test$(EXESUFFIX)
+	./$<
+build/voxel_orb_test$(EXESUFFIX): tests/voxel_orb_test.c src/voxel/voxel_orb.h
+	@mkdir -p build
+	$(HOSTCC) -std=c99 -O2 -Wall -Wextra -Werror -Isrc/voxel $< -lm -o $@
 
 .PHONY: verify-voxel-shafts
 verify-voxel-shafts: build/voxel_shaft_profiles_test$(EXESUFFIX)

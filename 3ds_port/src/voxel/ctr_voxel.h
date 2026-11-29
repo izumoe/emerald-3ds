@@ -15,6 +15,10 @@ bool CtrVoxel_BeginConversation(float npcDeltaX, float npcDeltaZ);
 void CtrVoxel_EndConversation(void);
 /* Event-script bridge. Angles are relative to gameplay, distance in percent. */
 void CtrVoxel_ScriptPair(unsigned actorA, unsigned actorB);
+void CtrVoxel_ScriptFocus(unsigned actor, unsigned frames);
+void CtrVoxel_ScriptFocusReset(unsigned frames);
+void CtrVoxel_ScriptRoll(int degrees, unsigned frames);
+void CtrVoxel_ScriptDolly(bool enabled, unsigned frames);
 bool CtrVoxel_ScriptMove(unsigned frames, int distance, int pitch, int yaw);
 bool CtrVoxel_ScriptOrbit(unsigned frames, int distance, int pitch, int heading);
 void CtrVoxel_ScriptFollow(bool enabled);
@@ -92,6 +96,12 @@ bool CtrVoxel_DrawsSand(void);
  * black, centred on (x, y) of the logical surface, size pixels across, at
  * amount. NULL when there is none. */
 const C3D_Tex *CtrVoxel_Gloom(float *x, float *y, float *size, float *amount);
+/* A slow, screen-edge drought light leak. It shares the vignette texture and
+ * animation state between both eyes; NULL when unavailable or inactive. */
+const C3D_Tex *CtrVoxel_FilmBurn(float *x, float *y, float *size, float *amount);
+/* A very light scrolling underwater grain, shared by both eyes and kept under
+ * the interface; NULL when unavailable or inactive. */
+const C3D_Tex *CtrVoxel_WaterNoise(float *u, float *v, float *amount);
 
 /*
  * Stereoscopy (3D slider): the world is drawn once per eye, each from its
@@ -204,9 +214,10 @@ bool CtrVoxel_IsWarmingUp(void);
  * a counter. The result is on the 400x240 screen. False without a world.
  */
 bool CtrVoxel_ProjectPictureTile(float tileX, float tileY, float *screenX, float *screenY);
-/* The player on the logical surface, for the circle of light of a dark cave,
- * and how many surface pixels one GBA pixel of the ground covers there. */
-bool CtrVoxel_PlayerLightSpot(float *x, float *y, float *scaleX, float *scaleY);
+/* The player on the logical surface, ground scale, and optionally the
+ * projected screen displacement of one tile in the player's facing. */
+bool CtrVoxel_PlayerLightSpot(float *x, float *y, float *scaleX, float *scaleY,
+                              float *forwardX, float *forwardY);
 
 /*
  * The 3D battle (3ds_video.c, RenderBattleWorld). From Begin to End, Update

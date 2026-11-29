@@ -24,11 +24,11 @@ struct Save {struct {unsigned mapNum,mapGroup;} location;} save={{4,24}},*gSaveB
 struct Map {float originX,originY;} map;
 struct ObjectEventGraphicsInfo {const void *images;} infos[3];
 const struct ObjectEventGraphicsInfo *GetObjectEventGraphicsInfo(unsigned id) {return &infos[id];}
-VoxelSpriteSlot sSlots[3];unsigned sSlotEffect[3];float deck,push,model;
+VoxelSpriteSlot sSlots[3];unsigned sSlotEffect[3];float deck,deckShift,push,model;
 unsigned VoxelWorld_InstanceCount(void) {return 0;}
 const struct Map *VoxelWorld_Instance(unsigned i) {(void)i;return &map;}
 bool GetObjectWorldPos(const struct ObjectEvent *o,const struct Sprite *sp,float *x,float *z) {(void)sp;*x=o->x;*z=o->z;return true;}
-float ObjectDeck(const struct ObjectEvent *o,float x,float z) {(void)o;(void)x;(void)z;return deck;}
+float ObjectDeck(const struct ObjectEvent *o,float x,float z,float *shift) {(void)o;(void)x;(void)z;if(shift)*shift=deckShift;return deck;}
 float VoxelRelief_LiftAt(float x,float z) {(void)x;(void)z;return 1;}
 float VoxelRelief_ShiftAt(float x,float z) {(void)x;(void)z;return 1;}
 float CardPush(float x,float z,float w,float h) {(void)x;(void)z;(void)w;(void)h;return push;}
@@ -51,7 +51,9 @@ int main(void) {
  Near(x,15.5f);Near(y,3);Near(z,5.5f);Near(w,.5f);Near(h,1.5f);
  /* A model push wins by maximum, not addition; decks disable both pushes. */
  push=0;assert(VoxelEntities_GetCameraBounds(255,&camera,&x,&y,&z,&w,&h));Near(x,14.5f);Near(y,2);
- deck=1;assert(VoxelEntities_GetCameraBounds(255,&camera,&x,&y,&z,&w,&h));Near(x,13.5f);Near(y,2);Near(z,6.5f);
+ deck=1;deckShift=1;assert(VoxelEntities_GetCameraBounds(255,&camera,&x,&y,&z,&w,&h));Near(x,13.5f);Near(y,2);Near(z,6.5f);
+ /* A physical deck raises the actor without shifting it away from the path. */
+ deckShift=0;assert(VoxelEntities_GetCameraBounds(255,&camera,&x,&y,&z,&w,&h));Near(x,13.5f);Near(y,2);Near(z,5.5f);
  deck=0;push=2;camera.yaw=0;camera.pitch=60;
  assert(VoxelEntities_GetCameraBounds(255,&camera,&x,&y,&z,&w,&h));Near(x,13.5f);Near(z,7.5f);Near(w,.3535534f);Near(h,2.1213203f);
  /* A small Pokemon has its own opaque height, not a human-sized probe. */

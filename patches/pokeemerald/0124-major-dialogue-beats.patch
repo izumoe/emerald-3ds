@@ -1,0 +1,243 @@
+--- a/data/maps/MtChimney/scripts.inc
++++ b/data/maps/MtChimney/scripts.inc
+@@ -58,7 +58,14 @@
+     waitcamera
+     camera_view 900, 50, 34, 35
+ #endif
++#ifdef PORT_BRIDGE
++    msgbox MtChimney_Text_MaxieIntro_CameraSetup, MSGBOX_DEFAULT
++    @ Maxie shifts from his ideology to the mountain and his threat.
++    camera_view 240, 55, 34, 50
++    msgbox MtChimney_Text_MaxieIntro_CameraTurn, MSGBOX_DEFAULT
++#else
+ 	msgbox MtChimney_Text_MaxieIntro, MSGBOX_DEFAULT
++#endif
+ #ifdef PORT_BRIDGE
+     camera_reveal MAP_MT_CHIMNEY, LOCALID_PLAYER, LOCALID_MT_CHIMNEY_MAXIE, 55, -4, -35
+ #endif
+@@ -611,6 +618,38 @@
+ 	.string "I'll teach you the consequences of\l"
+ 	.string "meddling in our grand design!$"
+ 
++#ifdef PORT_BRIDGE
++MtChimney_Text_MaxieIntro_CameraSetup:
++	.string "MAXIE: Hm?\n"
++	.string "Who are you?\p"
++	.string "… … … … … …\n"
++	.string "… … … … … …\p"
++	.string "I'd heard ARCHIE bemoaning a child\n"
++	.string "who's been meddling in TEAM AQUA's\l"
++	.string "affairs.\p"
++	.string "It must be you he meant.\p"
++	.string "Humph! So you're thinking of\n"
++	.string "interfering with us, TEAM MAGMA?\p"
++	.string "Now you listen.\n"
++	.string "Long ago, living things used the\l"
++	.string "land to live and grow.\p"
++	.string "That is why land is all important!\n"
++	.string "It is the cradle of all!\p"
++	.string "That is why TEAM MAGMA is dedicated\n"
++	.string "to the expansion of the land mass.\p"
++	.string "It is for further advancement of\n"
++	.string "humankind and POKéMON!$"
++
++MtChimney_Text_MaxieIntro_CameraTurn:
++	.string "And for that, we need the power of\n"
++	.string "what sleeps within this mountain…\p"
++	.string "Oh! There was no need for you to\n"
++	.string "learn that much.\p"
++	.string "But, no matter!\n"
++	.string "I'll teach you the consequences of\l"
++	.string "meddling in our grand design!$"
++#endif
++
+ MtChimney_Text_MaxieDefeat:
+ 	.string "What?!\p"
+ 	.string "I, MAXIE, was caught off guard?!$"
+--- a/data/maps/SlateportCity_OceanicMuseum_2F/scripts.inc
++++ b/data/maps/SlateportCity_OceanicMuseum_2F/scripts.inc
+@@ -85,7 +85,14 @@
+     waitcamera
+     camera_orbit 480, 50, -4, 125
+ #endif
++#ifdef PORT_BRIDGE
++    msgbox SlateportCity_OceanicMuseum_2F_Text_ArchieWarning_CameraSetup, MSGBOX_DEFAULT
++    @ Archie switches from suspicion to explaining his cause.
++    camera_orbit 240, 50, -6, 145
++    msgbox SlateportCity_OceanicMuseum_2F_Text_ArchieWarning_CameraTurn, MSGBOX_DEFAULT
++#else
+ 	msgbox SlateportCity_OceanicMuseum_2F_Text_ArchieWarning, MSGBOX_DEFAULT
++#endif
+ 	closemessage
+ 	savebgm MUS_DUMMY
+ 	fadedefaultbgm
+@@ -386,6 +393,37 @@
+ 	.string "dearly!\p"
+ 	.string "And don't you forget it!$"
+ 
++#ifdef PORT_BRIDGE
++SlateportCity_OceanicMuseum_2F_Text_ArchieWarning_CameraSetup:
++	.string "We are TEAM AQUA,\n"
++	.string "and we love the sea!\p"
++	.string "And I am TEAM AQUA's leader,\n"
++	.string "ARCHIE!\p"
++	.string "What makes you interfere with us?\p"
++	.string "…No! You can't be!\n"
++	.string "You're not one of TEAM MAGMA?\p"
++	.string "Wait, that can't be right.\n"
++	.string "You're not dressed for the part.\p"
++	.string "… … … … … …\n"
++	.string "… … … … … …$"
++
++SlateportCity_OceanicMuseum_2F_Text_ArchieWarning_CameraTurn:
++	.string "POKéMON, people… All life depends on\n"
++	.string "the sea.\p"
++	.string "So, TEAM AQUA is dedicated to\n"
++	.string "the expansion of the sea.\p"
++	.string "Don't you agree? What we are doing\n"
++	.string "is a magnificent undertaking.\p"
++	.string "Ah, fine…\n"
++	.string "You're still too young to understand\l"
++	.string "our noble objective.\p"
++	.string "But, I warn you, don't even consider\n"
++	.string "interfering with our plans again.\p"
++	.string "The consequences will cost you\n"
++	.string "dearly!\p"
++	.string "And don't you forget it!$"
++#endif
++
+ SlateportCity_OceanicMuseum_2F_Text_SternThankYouForSavingUs:
+ 	.string "CAPT. STERN: You're…\n"
+ 	.string "Ah, okay, you're {PLAYER}{KUN}…\p"
+--- a/data/maps/RustboroCity_DevonCorp_3F/scripts.inc
++++ b/data/maps/RustboroCity_DevonCorp_3F/scripts.inc
+@@ -88,7 +88,14 @@
+     waitcamera
+     camera_follow FALSE
+ #endif
++#ifdef PORT_BRIDGE
++    msgbox RustboroCity_DevonCorp_3F_Text_MrStoneIHaveFavor_CameraSetup, MSGBOX_DEFAULT
++    @ Mr. Stone changes from thanking the player to asking a favor.
++    camera_orbit 210, 55, -6, 150
++    msgbox RustboroCity_DevonCorp_3F_Text_MrStoneIHaveFavor_CameraTurn, MSGBOX_DEFAULT
++#else
+ 	msgbox RustboroCity_DevonCorp_3F_Text_MrStoneIHaveFavor, MSGBOX_DEFAULT
++#endif
+ 	giveitem ITEM_LETTER
+ 
+ #ifdef PORT_BRIDGE
+@@ -265,6 +272,25 @@
+ 	.string "DEWFORD TOWN?\p"
+ 	.string "I was hoping that you'd deliver a\n"
+ 	.string "LETTER to STEVEN in DEWFORD.$"
++
++#ifdef PORT_BRIDGE
++RustboroCity_DevonCorp_3F_Text_MrStoneIHaveFavor_CameraSetup:
++	.string "I'm MR. STONE, the PRESIDENT of\n"
++	.string "the DEVON CORPORATION.\p"
++	.string "I'd just got word about you!\p"
++	.string "You saved our staff not just once,\n"
++	.string "but twice!$"
++
++RustboroCity_DevonCorp_3F_Text_MrStoneIHaveFavor_CameraTurn:
++	.string "I have a favor to ask of an amazing\n"
++	.string "person like you.\p"
++	.string "I understand that you're delivering\n"
++	.string "a package to SLATEPORT's SHIPYARD.\p"
++	.string "Well, on the way, could you stop off in\n"
++	.string "DEWFORD TOWN?\p"
++	.string "I was hoping that you'd deliver a\n"
++	.string "LETTER to STEVEN in DEWFORD.$"
++#endif
+ 
+ RustboroCity_DevonCorp_3F_Text_MrStoneWantYouToHaveThis:
+ 	.string "MR. STONE: Now, you should know that\n"
+--- a/data/maps/MtPyre_Summit/scripts.inc
++++ b/data/maps/MtPyre_Summit/scripts.inc
+@@ -73,7 +73,14 @@
+     @ The elder's explanation follows the villains' exit: let it settle.
+     camera_focus LOCALID_MT_PYRE_SUMMIT_OLD_LADY, 120
+ #endif
++#ifdef PORT_BRIDGE
++    msgbox MtPyre_Summit_Text_BothOrbsTakenMagmaLeftThis_CameraSetup, MSGBOX_DEFAULT
++    @ The elder turns from the stolen orbs to the item she offers.
++    camera_orbit 240, 50, -8, 145
++    msgbox MtPyre_Summit_Text_BothOrbsTakenMagmaLeftThis_CameraTurn, MSGBOX_DEFAULT
++#else
+ 	msgbox MtPyre_Summit_Text_BothOrbsTakenMagmaLeftThis, MSGBOX_DEFAULT
++#endif
+ 	giveitem ITEM_MAGMA_EMBLEM
+ 	setflag FLAG_RECEIVED_RED_OR_BLUE_ORB
+ 	setflag FLAG_HIDE_JAGGED_PASS_MAGMA_GUARD
+@@ -533,6 +540,30 @@
+ 	.string "I would like you to have it.\n"
+ 	.string "Perhaps it will be useful in some way.$"
+ 
++#ifdef PORT_BRIDGE
++MtPyre_Summit_Text_BothOrbsTakenMagmaLeftThis_CameraSetup:
++	.string "Oh, no…\n"
++	.string "This cannot happen…\p"
++	.string "Not only the BLUE ORB, but even\n"
++	.string "the RED ORB has been taken…\p"
++	.string "The BLUE ORB and RED ORB must never\n"
++	.string "be separated. They belong together.\p"
++	.string "What are those men trying to do with\n"
++	.string "the two ORBS?\p"
++	.string "… … … … … …\n"
++	.string "… … … … … …\p"
++	.string "Oh, yes. Was it TEAM MAGMA who came\n"
++	.string "and took the BLUE ORB first?$"
++
++MtPyre_Summit_Text_BothOrbsTakenMagmaLeftThis_CameraTurn:
++	.string "Well, in their haste, they left this\n"
++	.string "behind.\p"
++	.string "I couldn't imagine what exactly it\n"
++	.string "could be.\p"
++	.string "I would like you to have it.\n"
++	.string "Perhaps it will be useful in some way.$"
++#endif
++
+ MtPyre_Summit_Text_OrbsHaveBeenTaken:
+ 	.string "The BLUE ORB and RED ORB taken by\n"
+ 	.string "those sinister men…\p"
+--- a/data/maps/PetalburgCity_Gym/scripts.inc
++++ b/data/maps/PetalburgCity_Gym/scripts.inc
+@@ -130,7 +130,14 @@
+ #ifdef PORT_BRIDGE
+     call PetalburgCity_Gym_CameraNorman
+ #endif
++#ifdef PORT_BRIDGE
++    msgbox PetalburgCity_Gym_Text_DadYoureHereWithYourPokemon_CameraSetup, MSGBOX_DEFAULT
++    @ Norman notices the player has a Pokémon and changes the subject.
++    camera_orbit 210, 50, -10, 150
++    msgbox PetalburgCity_Gym_Text_DadYoureHereWithYourPokemon_CameraTurn, MSGBOX_DEFAULT
++#else
+ 	msgbox PetalburgCity_Gym_Text_DadYoureHereWithYourPokemon, MSGBOX_DEFAULT
++#endif
+ 	closemessage
+ 	switch VAR_FACING
+ 	case DIR_SOUTH, PetalburgCity_Gym_EventScript_BeginWallyTutorialSouth
+@@ -1203,6 +1210,23 @@
+ 	.string "That's great news!\n"
+ 	.string "I'll be looking forward to it!$"
+ 
++#ifdef PORT_BRIDGE
++PetalburgCity_Gym_Text_DadYoureHereWithYourPokemon_CameraSetup:
++	.string "DAD: Hm?\p"
++	.string "Well, if it isn't {PLAYER}!\n"
++	.string "So you're all finished moving in?\p"
++	.string "I'm surprised that you managed to\n"
++	.string "get here by yourself.$"
++
++PetalburgCity_Gym_Text_DadYoureHereWithYourPokemon_CameraTurn:
++	.string "Oh, I see.\n"
++	.string "You're with your POKéMON.\p"
++	.string "Hm… Then I guess you're going to\n"
++	.string "become a TRAINER like me, {PLAYER}.\p"
++	.string "That's great news!\n"
++	.string "I'll be looking forward to it!$"
++#endif
++
+ PetalburgCity_Gym_Text_WallyIdLikeAPokemon:
+ 	.string "Um… I…\n"
+ 	.string "I'd like to get a POKéMON, please…$"

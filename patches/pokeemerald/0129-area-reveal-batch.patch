@@ -1,0 +1,118 @@
+--- a/data/maps/PetalburgCity/scripts.inc
++++ b/data/maps/PetalburgCity/scripts.inc
+@@ -4,6 +4,10 @@
+ 	.byte 0
+ 
+ PetalburgCity_OnTransition:
++#ifdef PORT_BRIDGE
++    setvar VAR_TEMP_7, 0
++    call_if_unset FLAG_VISITED_PETALBURG_CITY, PetalburgCity_CameraArm
++#endif
+ 	setflag FLAG_VISITED_PETALBURG_CITY
+ 	call_if_eq VAR_PETALBURG_CITY_STATE, 0, PetalburgCity_EventScript_MoveGymBoyToWestEntrance
+ 	call_if_eq VAR_PETALBURG_CITY_STATE, 2, PetalburgCity_EventScript_DisableMapNameAndMusic
+@@ -27,6 +31,9 @@
+ PetalburgCity_OnFrame:
+ 	map_script_2 VAR_PETALBURG_CITY_STATE, 2, PetalburgCity_EventScript_WallyTutorial
+ 	map_script_2 VAR_PETALBURG_CITY_STATE, 4, PetalburgCity_EventScript_WalkToWallyHouse
++#ifdef PORT_BRIDGE
++    map_script_2 VAR_TEMP_7, 1, PetalburgCity_CameraArrival
++#endif
+ 	.short 0
+ 
+ PetalburgCity_EventScript_WallyTutorial::
+@@ -782,3 +789,35 @@
+ 	.string "I'm roaming the land in search of\n"
+ 	.string "talented TRAINERS.\p"
+ 	.string "I'm sorry to have taken your time.$"
++
++#ifdef PORT_BRIDGE
++PetalburgCity_CameraArm:
++    getplayerxy VAR_TEMP_0, VAR_TEMP_1
++    goto_if_lt VAR_TEMP_0, 27, PetalburgCity_CameraArmDone
++    setvar VAR_TEMP_7, 1
++PetalburgCity_CameraArmDone:
++    return
++
++PetalburgCity_CameraArrival::
++    lockall
++    setvar VAR_TEMP_7, 0
++    delay 60
++    camera_scene
++    camera_anchor 25, 12
++    camera_view 1, 100, 40, 5
++    waitcamera
++    camera_view 120, 105, 42, -10
++    waitcamera
++    camera_anchor 15, 8
++    camera_view 1, 100, 40, 15
++    waitcamera
++    camera_hold 75
++    camera_anchor 16, 10
++    camera_view 210, 125, 45, 15
++    waitcamera
++    camera_return 120
++    waitcamera
++    camera_end
++    releaseall
++    end
++#endif
+--- a/data/maps/SlateportCity/scripts.inc
++++ b/data/maps/SlateportCity/scripts.inc
+@@ -4,6 +4,10 @@
+ 	.byte 0
+ 
+ SlateportCity_OnTransition:
++#ifdef PORT_BRIDGE
++    setvar VAR_TEMP_7, 0
++    call_if_unset FLAG_VISITED_SLATEPORT_CITY, SlateportCity_CameraArm
++#endif
+ 	setvar VAR_SLATEPORT_MUSEUM_1F_STATE, 0
+ 	call SlateportCity_EventScript_EnterSlateport
+ 	call_if_eq VAR_SLATEPORT_CITY_STATE, 1, SlateportCity_EventScript_MovePeopleForSternInterview
+@@ -48,6 +52,9 @@
+ 
+ SlateportCity_OnFrame:
+ 	map_script_2 VAR_SLATEPORT_OUTSIDE_MUSEUM_STATE, 1, SlateportCity_EventScript_ScottScene
++#ifdef PORT_BRIDGE
++    map_script_2 VAR_TEMP_7, 1, SlateportCity_CameraArrival
++#endif
+ 	.short 0
+ 
+ SlateportCity_EventScript_ScottScene::
+@@ -1366,3 +1373,35 @@
+ 	.string "After all, a tough TRAINER is\n"
+ 	.string "the perfect fit for the BATTLE TENT!\p"
+ 	.string "Give it your best effort!$"
++
++#ifdef PORT_BRIDGE
++SlateportCity_CameraArm:
++    getplayerxy VAR_TEMP_0, VAR_TEMP_1
++    goto_if_lt VAR_TEMP_1, 57, SlateportCity_CameraArmDone
++    setvar VAR_TEMP_7, 1
++SlateportCity_CameraArmDone:
++    return
++
++SlateportCity_CameraArrival::
++    lockall
++    setvar VAR_TEMP_7, 0
++    delay 60
++    camera_scene
++    camera_anchor 26, 38
++    camera_view 1, 105, 40, 5
++    waitcamera
++    camera_view 120, 110, 42, -10
++    waitcamera
++    camera_anchor 30, 26
++    camera_view 1, 100, 40, 15
++    waitcamera
++    camera_hold 75
++    camera_anchor 24, 35
++    camera_view 210, 150, 50, 5
++    waitcamera
++    camera_return 120
++    waitcamera
++    camera_end
++    releaseall
++    end
++#endif

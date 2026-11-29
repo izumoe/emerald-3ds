@@ -24,6 +24,13 @@ generators and every build, the builder's included, gets the same terrain.
           "base": 32,                       the whole map's level, px (optional)
           "drawn": true,                    the relief is all of the map's terrain:
                                             it casts as a drawn mountain does
+          "depth_transition": true,         keep the back walls upright; blend
+                                            to drawn depth in the front rows
+          "depth_scale": 0.5,               scale the final height lattice to
+                                            derive depth map-wide (explicit cell
+                                            depth overrides still take precedence)
+          "mud_slopes": [[28, 8]],          two-tile muddy slides whose depth
+                                            opens gradually into a usable ramp
           "belt": 48,                       px, a multiple of 16: the border stands
                                             this high, laid as the drawing lays it
                                             (VoxelRelief_Belt) - a cave carved out of
@@ -46,10 +53,15 @@ generators and every build, the builder's included, gets the same terrain.
               "piece": "face_s_07c",        this piece here, enabled or not
               "nopiece": true,              no enabled piece here
               "grid": [25 x px],            the lattice outright, over the base
+              "depth": [25 x px],           optional independent southward offsets
               "offset": 8,                  added to every point
               "remove": true,               not lifted at all
               "cut": {"wall": 124, "sides": 255, "ground": 1, "foot": 16,
                       "flags": 0, "variant": "keep" | "none"}
+                                            flags 253 marks walkable treads;
+                                            flags 255 reserves the wall tile
+                                            for steep shelf surfaces; 254 is
+                                            an upright two-cell doorway
             }
           }
         }
@@ -79,7 +91,7 @@ MAGIC = b"VXL4"
 SIDE = 5
 DRAWN = 0x8000
 UNIT2 = 0x4000
-LEVEL = 0x8000          # of the width: once a level map (no depth); kept, no longer set or read
+LEVEL = 0x8000          # of the width: depth transition for an upright room
 WIDE = 0x4000           # of the width: the cells' heights are s16 pixels (a mountain past 16 levels)
 BELT_SHIFT = 10         # bits 10-13 of the height: the belt's courses
 BELT_MAX = 15
@@ -112,7 +124,8 @@ def parse(blob):
     """{"layouts": {index: {w, h, flags, base, belt, level, cells{(x, y): [25 px]}}},
     "variants": [(layout, metatile, rows[16])],
     "cuts": {(layout, x, y): [variant, foot, ground, wall, sides, flags]},
-    "edges": [(layout, edge, flags, first, last, top, m0, m1, m2, m3)]}"""
+    "edges": [(layout, edge, flags, first, last, top, m0, m1, m2, m3)],
+    "depths": {(layout, x, y): [25 px]}}"""
     if blob[:4] != MAGIC:
         raise ValueError("not a relief.bin")
     count, side = struct.unpack_from("<HH", blob, 4)
@@ -152,7 +165,21 @@ def parse(blob):
         for _ in range(n):
             edges.append(tuple(struct.unpack_from(EDGE_FMT, blob, at)))
             at += EDGE_BYTES
-    return {"layouts": layouts, "variants": variants, "cuts": cuts, "edges": edges}
+    depths = {}
+    if blob[-4:] == b"CUTS" and blob[at:at + 4] == b"DPTS":
+        n = struct.unpack_from("<H", blob, at + 4)[0]
+        at += 8
+        if at + n * 54 > len(blob) - 8:
+            raise ValueError("truncated relief depth table")
+        for _ in range(n):
+            lay, x, y, *grid = struct.unpack_from("<HBB25h", blob, at)
+            key = (lay, x, y)
+            if key in depths:
+                raise ValueError("duplicate relief depth cell %r" % (key,))
+            depths[key] = grid
+            at += 54
+    return {"layouts": layouts, "variants": variants, "cuts": cuts, "edges": edges,
+            "depths": depths}
 
 
 _CUT_DIR = ((0, -1), (0, 1), (-1, 0), (1, 0), (-1, -1), (1, -1), (-1, 1), (1, 1))
@@ -331,6 +358,18 @@ def pack(relief):
         table += b"EDGE" + struct.pack("<HH", len(edges), 0)
         for e in edges:
             table += struct.pack(EDGE_FMT, *e)
+    depths = relief.get("depths") or {}
+    if depths:
+        if len(depths) > 65535:
+            raise ValueError("too many relief depth cells")
+        table += b"DPTS" + struct.pack("<HH", len(depths), 0)
+        for (lay, x, y), grid in sorted(depths.items(), key=lambda item: (item[0][0], item[0][2], item[0][1])):
+            t = relief["layouts"].get(lay)
+            if t is None or (x, y) not in t["cells"] or not (0 <= x < t["w"] and 0 <= y < t["h"]):
+                raise ValueError("relief depth has no height cell: %r" % ((lay, x, y),))
+            if len(grid) != 25 or any(not isinstance(v, int) or v < -32768 or v > 32767 for v in grid):
+                raise ValueError("relief depth requires 25 signed pixel heights")
+            table += struct.pack("<HBB25h", lay, x, y, *grid)
     return blob + table + struct.pack("<I", len(blob)) + b"CUTS"
 
 
@@ -434,10 +473,57 @@ def edge_rows(name, spec, index, entry):
     return rows
 
 
+def open_muddy_slopes(relief, index, entry, slopes):
+    """Give each two-cell slide a run without bending its upper ledge.
+
+    Extend the bottom of the slope forward into its landing, with a smooth
+    transition back to the original ground. The upper edge, original heights,
+    and cartridge collision stay as they were. Derive the result from the
+    heights so reapplying is idempotent; protect independently authored depth.
+    """
+    layout = relief['layouts'][index]
+    mt = blocks(entry)
+    width, height = entry['width'], entry['height']
+    depths = relief.setdefault('depths', {})
+    for sx, sy in slopes:
+        if not (2 <= sx and sx + 3 <= width and 0 <= sy and sy + 3 <= height):
+            raise ValueError(f"{entry['id']}: muddy slope is too near the map edge")
+        for y in (sy, sy + 1):
+            block = mt[y * width + sx]
+            if (block & 0x3ff) != 0xe8 or (block >> 10) & 3:
+                raise ValueError(f"{entry['id']} {sx},{y}: expected a walkable muddy slope")
+        top = layout['cells'].get((sx, sy))
+        bottom = layout['cells'].get((sx, sy + 1))
+        if (top is None or bottom is None or top[2] - top[22] != 16
+                or bottom[2] - bottom[22] != 16 or top[22] != bottom[2]):
+            raise ValueError(f"{entry['id']} {sx},{sy}: slide heights need review")
+        for y in range(sy, sy + 3):
+            for x in range(sx - 2, sx + 3):
+                # A flat landing may not previously have needed a relief grid.
+                grid = layout['cells'].get((x, y), [0] * (SIDE * SIDE))
+                depth = []
+                for j in range(SIDE):
+                    yy = y + j / 4
+                    wy = max(0.0, min(1.0, (yy - sy) / 2, sy + 3 - yy))
+                    for i in range(SIDE):
+                        xx = x + i / 4
+                        wx = max(0.0, min(1.0, (xx - (sx - 2)) / 2, (sx + 3 - xx) / 2))
+                        depth.append(grid[j * SIDE + i] + round(12 * wx * wy))
+                key = (index, x, y)
+                previous = depths.get(key)
+                if previous is not None and previous != grid and previous != depth:
+                    raise ValueError(f"{entry['id']} {x},{y}: slide conflicts with authored depth")
+                if depth != grid:
+                    layout['cells'].setdefault((x, y), grid)
+                    depths[key] = depth
+
+
 def apply(relief, fixes, report=None):
     """The fixes over a parsed relief, in place. `report`, a list, gets one
     line per map changed."""
     pieces = fixes.get("pieces", {})
+    depths = relief.setdefault("depths", {})
+    generated_layouts = set(relief['layouts'])
     layouts = dict(fixes.get("layouts", {}))
     for twin, first in TWINS.items():
         if first in layouts:
@@ -457,6 +543,8 @@ def apply(relief, fixes, report=None):
             t["base"] = int(spec["base"])
         if spec.get("drawn"):
             t["flags"] |= DRAWN
+        if spec.get("depth_transition"):
+            t["level"] = True
         if "edges" in spec:
             relief["edges"] = [e for e in relief.get("edges", []) if e[0] != index]                 + edge_rows(name, spec, index, entry)
         if "belt" in spec:
@@ -497,6 +585,7 @@ def apply(relief, fixes, report=None):
                 if fix.get("remove"):
                     t["cells"].pop((x, y), None)
                     relief["cuts"].pop((index, x, y), None)
+                    depths.pop((index, x, y), None)
                     changed += 1
                     continue
                 g = t["cells"].get((x, y))
@@ -511,6 +600,14 @@ def apply(relief, fixes, report=None):
                     g = [v + int(fix["offset"]) for v in (g or [0] * 25)]
                 if g is not None:
                     t["cells"][(x, y)] = g
+                if "depth" in fix:
+                    depth = fix["depth"]
+                    if depth is None:
+                        depths.pop((index, x, y), None)
+                    else:
+                        if (x, y) not in t["cells"] or len(depth) != 25:
+                            raise ValueError("%s %s: depth requires a height cell and 25 values" % (name, key))
+                        depths[(index, x, y)] = [int(v) for v in depth]
                 if "cut" in fix:
                     c = fix["cut"]
                     rec = relief["cuts"].get((index, x, y), [NO_VARIANT, 0, NONE16, NONE16, 0xFF, 0])
@@ -530,10 +627,26 @@ def apply(relief, fixes, report=None):
                         if (x, y) not in t["cells"]:
                             t["cells"][(x, y)] = [lvl] * 25
                 changed += 1
-        if report is not None and (changed or "base" in spec or "belt" in spec):
-            report.append("%s: %d cell(s)%s%s" % (name, changed,
+        if "depth_scale" in spec:
+            factor = float(spec["depth_scale"])
+            if not 0.0 <= factor <= 1.0:
+                raise ValueError("%s: depth_scale must be between 0 and 1" % name)
+            for (x, y), grid in t["cells"].items():
+                if "depth" not in cells_fix.get("%d,%d" % (x, y), {}):
+                    scaled = [round(v * factor) for v in grid]
+                    if scaled == grid:
+                        depths.pop((index, x, y), None)
+                    else:
+                        depths[(index, x, y)] = scaled
+        # A targeted relief build may omit this route entirely. There is no
+        # generated slope to correct in that case; leave it for a full build.
+        if spec.get('mud_slopes') and index in generated_layouts:
+            open_muddy_slopes(relief, index, entry, spec['mud_slopes'])
+        if report is not None and (changed or "base" in spec or "belt" in spec or "depth_scale" in spec):
+            report.append("%s: %d cell(s)%s%s%s" % (name, changed,
                                                   ", base %+d px" % t["base"] if "base" in spec else "",
-                                                  ", belt %d px" % (16 * t["belt"]) if "belt" in spec else ""))
+                                                  ", belt %d px" % (16 * t["belt"]) if "belt" in spec else "",
+                                                  ", depth scale %g" % factor if "depth_scale" in spec else ""))
     return relief
 
 

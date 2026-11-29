@@ -1,0 +1,363 @@
+--- a/data/maps/EverGrandeCity_SidneysRoom/scripts.inc
++++ b/data/maps/EverGrandeCity_SidneysRoom/scripts.inc
+@@ -57,7 +57,14 @@
+     camera_reveal MAP_EVER_GRANDE_CITY_SIDNEYS_ROOM, LOCALID_PLAYER, 1, 55, -4, -35
+ #endif
+ 	playbgm MUS_ENCOUNTER_ELITE_FOUR, FALSE
++#ifdef PORT_BRIDGE
++    msgbox EverGrandeCity_SidneysRoom_Text_IntroSpeech_CameraSetup, MSGBOX_DEFAULT
++    @ Sidney turns his welcome into a direct challenge.
++    camera_orbit 180, 50, -10, 150
++    msgbox EverGrandeCity_SidneysRoom_Text_IntroSpeech_CameraTurn, MSGBOX_DEFAULT
++#else
+ 	msgbox EverGrandeCity_SidneysRoom_Text_IntroSpeech, MSGBOX_DEFAULT
++#endif
+ 	trainerbattle_no_intro TRAINER_SIDNEY, EverGrandeCity_SidneysRoom_Text_Defeat
+ 	goto EverGrandeCity_SidneysRoom_EventScript_Defeated
+ 	end
+@@ -89,6 +96,20 @@
+ 	.string "a battle that can only be staged\l"
+ 	.string "here in the POKéMON LEAGUE!$"
+ 
++#ifdef PORT_BRIDGE
++EverGrandeCity_SidneysRoom_Text_IntroSpeech_CameraSetup:
++	.string "Welcome, challenger!\n"
++	.string "I'm SIDNEY of the ELITE FOUR.\p"
++	.string "I like that look you're giving me.\n"
++	.string "I guess you'll give me a good match.\l"
++	.string "That's good! Looking real good!$"
++
++EverGrandeCity_SidneysRoom_Text_IntroSpeech_CameraTurn:
++	.string "All right! You and me, let's enjoy\n"
++	.string "a battle that can only be staged\l"
++	.string "here in the POKéMON LEAGUE!$"
++#endif
++
+ EverGrandeCity_SidneysRoom_Text_Defeat:
+ 	.string "Well, how do you like that? I lost!\n"
+ 	.string "Eh, it was fun, so it doesn't matter.$"
+--- a/data/maps/EverGrandeCity_DrakesRoom/scripts.inc
++++ b/data/maps/EverGrandeCity_DrakesRoom/scripts.inc
+@@ -51,7 +51,14 @@
+     camera_reveal MAP_EVER_GRANDE_CITY_DRAKES_ROOM, LOCALID_PLAYER, 1, 55, -4, 35
+ #endif
+ 	playbgm MUS_ENCOUNTER_ELITE_FOUR, FALSE
++#ifdef PORT_BRIDGE
++    msgbox EverGrandeCity_DrakesRoom_Text_IntroSpeech_CameraSetup, MSGBOX_DEFAULT
++    @ Drake moves from reflection to his question.
++    camera_orbit 240, 50, -12, 35
++    msgbox EverGrandeCity_DrakesRoom_Text_IntroSpeech_CameraTurn, MSGBOX_DEFAULT
++#else
+ 	msgbox EverGrandeCity_DrakesRoom_Text_IntroSpeech, MSGBOX_DEFAULT
++#endif
+ 	trainerbattle_no_intro TRAINER_DRAKE, EverGrandeCity_DrakesRoom_Text_Defeat
+ 	goto EverGrandeCity_DrakesRoom_EventScript_Defeated
+ 	end
+@@ -88,6 +95,23 @@
+ 	.string "If you don't, then you will never\n"
+ 	.string "prevail over me!$"
+ 
++#ifdef PORT_BRIDGE
++EverGrandeCity_DrakesRoom_Text_IntroSpeech_CameraSetup:
++	.string "I am the last of the POKéMON LEAGUE\n"
++	.string "ELITE FOUR, DRAKE the DRAGON master!\p"
++	.string "In their natural state, POKéMON are\n"
++	.string "wild living things. They are free.\p"
++	.string "At times, they hinder us.\n"
++	.string "At times, they help us.$"
++
++EverGrandeCity_DrakesRoom_Text_IntroSpeech_CameraTurn:
++	.string "For us to battle with POKéMON as\n"
++	.string "partners, do you know what it takes?\p"
++	.string "Do you know what is needed?\p"
++	.string "If you don't, then you will never\n"
++	.string "prevail over me!$"
++#endif
++
+ EverGrandeCity_DrakesRoom_Text_Defeat:
+ 	.string "Superb, it should be said.$"
+ 
+--- a/data/maps/EverGrandeCity_PhoebesRoom/scripts.inc
++++ b/data/maps/EverGrandeCity_PhoebesRoom/scripts.inc
+@@ -49,7 +49,14 @@
+     camera_reveal MAP_EVER_GRANDE_CITY_PHOEBES_ROOM, LOCALID_PLAYER, 1, 55, -4, 35
+ #endif
+ 	playbgm MUS_ENCOUNTER_ELITE_FOUR, FALSE
++#ifdef PORT_BRIDGE
++    msgbox EverGrandeCity_PhoebesRoom_Text_IntroSpeech_CameraSetup, MSGBOX_DEFAULT
++    @ Phoebe moves from her ghost bond to the challenge.
++    camera_orbit 210, 50, -8, 35
++    msgbox EverGrandeCity_PhoebesRoom_Text_IntroSpeech_CameraTurn, MSGBOX_DEFAULT
++#else
+ 	msgbox EverGrandeCity_PhoebesRoom_Text_IntroSpeech, MSGBOX_DEFAULT
++#endif
+ 	trainerbattle_no_intro TRAINER_PHOEBE, EverGrandeCity_PhoebesRoom_Text_Defeat
+ 	goto EverGrandeCity_PhoebesRoom_EventScript_Defeated
+ 	end
+@@ -82,6 +89,21 @@
+ 	.string "So, come on, just try and see if you can\n"
+ 	.string "even inflict damage on my POKéMON!$"
+ 
++#ifdef PORT_BRIDGE
++EverGrandeCity_PhoebesRoom_Text_IntroSpeech_CameraSetup:
++	.string "Ahahaha!\p"
++	.string "I'm PHOEBE of the ELITE FOUR.\n"
++	.string "I did my training on MT. PYRE.\p"
++	.string "While I trained, I gained the ability\n"
++	.string "to commune with GHOST-type POKéMON.\p"
++	.string "Yes, the bond I developed with POKéMON\n"
++	.string "is extremely tight.$"
++
++EverGrandeCity_PhoebesRoom_Text_IntroSpeech_CameraTurn:
++	.string "So, come on, just try and see if you can\n"
++	.string "even inflict damage on my POKéMON!$"
++#endif
++
+ EverGrandeCity_PhoebesRoom_Text_Defeat:
+ 	.string "Oh, darn.\n"
+ 	.string "I've gone and lost.$"
+--- a/data/maps/EverGrandeCity_ChampionsRoom/scripts.inc
++++ b/data/maps/EverGrandeCity_ChampionsRoom/scripts.inc
+@@ -47,7 +47,14 @@
+     camera_reveal MAP_EVER_GRANDE_CITY_CHAMPIONS_ROOM, LOCALID_PLAYER, LOCALID_CHAMPIONS_ROOM_WALLACE, 55, -4, -35
+ #endif
+ 	playbgm MUS_ENCOUNTER_CHAMPION, FALSE
++#ifdef PORT_BRIDGE
++    msgbox EverGrandeCity_ChampionsRoom_Text_IntroSpeech_CameraSetup, MSGBOX_DEFAULT
++    @ Wallace finishes his reflection and frames the championship.
++    camera_orbit 240, 60, -8, 150
++    msgbox EverGrandeCity_ChampionsRoom_Text_IntroSpeech_CameraTurn, MSGBOX_DEFAULT
++#else
+ 	msgbox EverGrandeCity_ChampionsRoom_Text_IntroSpeech, MSGBOX_DEFAULT
++#endif
+ 	trainerbattle_no_intro TRAINER_WALLACE, EverGrandeCity_ChampionsRoom_Text_Defeat
+ 	goto EverGrandeCity_ChampionsRoom_EventScript_Defeated
+ 	end
+@@ -275,6 +282,33 @@
+ 	.string "their POKéMON in HOENN?\p"
+ 	.string "Show me right here and now!$"
+ 
++#ifdef PORT_BRIDGE
++EverGrandeCity_ChampionsRoom_Text_IntroSpeech_CameraSetup:
++	.string "WALLACE: Welcome, {PLAYER}{KUN}.\p"
++	.string "That incident in SOOTOPOLIS CITY…\n"
++	.string "That was superb work, putting an end\l"
++	.string "to that crisis all by yourself.\p"
++	.string "Oops!\p"
++	.string "It wouldn't be fair to say that you\n"
++	.string "alone ended the crisis.\p"
++	.string "You overcame that difficult situation\n"
++	.string "by working as one with your POKéMON.\p"
++	.string "We TRAINERS raise POKéMON by giving\n"
++	.string "them items and by teaching them new\l"
++	.string "techniques for battle.\p"
++	.string "But we ourselves also learn many\n"
++	.string "things from POKéMON.$"
++
++EverGrandeCity_ChampionsRoom_Text_IntroSpeech_CameraTurn:
++	.string "And this is where your achievements\n"
++	.string "are put to the test against what\l"
++	.string "others like you have achieved.\p"
++	.string "Now!\p"
++	.string "Who can most elegantly dance with\n"
++	.string "their POKéMON in HOENN?\p"
++	.string "Show me right here and now!$"
++#endif
++
+ EverGrandeCity_ChampionsRoom_Text_Defeat:
+ 	.string "I, the CHAMPION, fall in defeat…\p"
+ 	.string "That was wonderful work.\n"
+--- a/data/maps/VictoryRoad_1F/scripts.inc
++++ b/data/maps/VictoryRoad_1F/scripts.inc
+@@ -48,7 +48,15 @@
+     camera_reveal MAP_VICTORY_ROAD_1F, LOCALID_PLAYER, LOCALID_VICTORY_ROAD_ENTRANCE_WALLY, 55, -4, 60
+     copyvar VAR_0x8008, VAR_TEMP_6
+ #endif
++#ifdef PORT_BRIDGE
++    msgbox VictoryRoad_1F_Text_WallyNotGoingToLoseAnymore_CameraSetup, MSGBOX_DEFAULT
++    @ Wally shifts from gratitude to resolve; restore his approach selector.
++    camera_orbit 210, 50, -10, 45
++    copyvar VAR_0x8008, VAR_TEMP_6
++    msgbox VictoryRoad_1F_Text_WallyNotGoingToLoseAnymore_CameraTurn, MSGBOX_DEFAULT
++#else
+ 	msgbox VictoryRoad_1F_Text_WallyNotGoingToLoseAnymore, MSGBOX_DEFAULT
++#endif
+ 	trainerbattle_no_intro TRAINER_WALLY_VR_1, VictoryRoad_1F_Text_WallyEntranceDefeat
+ 	msgbox VictoryRoad_1F_Text_WallyPostEntranceBattle, MSGBOX_DEFAULT
+ 	clearflag FLAG_HIDE_VICTORY_ROAD_ENTRANCE_WALLY
+@@ -145,6 +153,22 @@
+ 	.string "gave me courage and strength!\p"
+ 	.string "Okay… Here I come!$"
+ 
++#ifdef PORT_BRIDGE
++VictoryRoad_1F_Text_WallyNotGoingToLoseAnymore_CameraSetup:
++	.string "WALLY: Hi! {PLAYER}!\p"
++	.string "I bet you're surprised to see me here!\p"
++	.string "I made it all the way here, and it's\n"
++	.string "all thanks to you!\p"
++	.string "{PLAYER}, losing to you that time\n"
++	.string "made me stronger!$"
++
++VictoryRoad_1F_Text_WallyNotGoingToLoseAnymore_CameraTurn:
++	.string "But I'm not going to lose anymore!\p"
++	.string "I'm going to win! For the POKéMON who\n"
++	.string "gave me courage and strength!\p"
++	.string "Okay… Here I come!$"
++#endif
++
+ VictoryRoad_1F_Text_WallyEntranceDefeat:
+ 	.string "Wow!\n"
+ 	.string "{PLAYER}, you are strong, after all!$"
+--- a/data/maps/MagmaHideout_4F/scripts.inc
++++ b/data/maps/MagmaHideout_4F/scripts.inc
+@@ -62,7 +62,14 @@
+     camera_orbit 480, 50, -12, 125
+     camera_reveal MAP_MAGMA_HIDEOUT_4F, LOCALID_PLAYER, LOCALID_MAGMA_HIDEOUT_4F_MAXIE, 55, -4, -35
+ #endif
++#ifdef PORT_BRIDGE
++    msgbox MagmaHideout_4F_Text_MaxieOhItWasYou_CameraSetup, MSGBOX_DEFAULT
++    @ Maxie turns his suspicion into an accusation.
++    camera_orbit 180, 50, -12, 145
++    msgbox MagmaHideout_4F_Text_MaxieOhItWasYou_CameraTurn, MSGBOX_DEFAULT
++#else
+ 	msgbox MagmaHideout_4F_Text_MaxieOhItWasYou, MSGBOX_DEFAULT
++#endif
+ 	closemessage
+ 	trainerbattle_no_intro TRAINER_MAXIE_MAGMA_HIDEOUT, MagmaHideout_4F_Text_MaxieDefeat
+ 	msgbox MagmaHideout_4F_Text_MaxieImGoingAfterGroudon, MSGBOX_DEFAULT
+@@ -220,6 +227,17 @@
+ 	.string "I get it now!\n"
+ 	.string "You must have pulled a cheap stunt!$"
+ 
++#ifdef PORT_BRIDGE
++MagmaHideout_4F_Text_MaxieOhItWasYou_CameraSetup:
++	.string "MAXIE: Oh, so it was you?\p"
++	.string "I've seen you poking around uninvited\n"
++	.string "here and there…$"
++
++MagmaHideout_4F_Text_MaxieOhItWasYou_CameraTurn:
++	.string "I get it now!\n"
++	.string "You must have pulled a cheap stunt!$"
++#endif
++
+ MagmaHideout_4F_Text_MaxieDefeat:
+ 	.string "What makes you so adept at handling\n"
+ 	.string "POKéMON?$"
+--- a/data/maps/SeafloorCavern_Room9/scripts.inc
++++ b/data/maps/SeafloorCavern_Room9/scripts.inc
+@@ -38,7 +38,18 @@
+     setvar VAR_0x8006, LOCALID_SEAFLOOR_CAVERN_GRUNT_1
+     setvar VAR_0x8007, LOCALID_SEAFLOOR_CAVERN_GRUNT_2
+ #endif
++#ifdef PORT_BRIDGE
++    msgbox SeafloorCavern_Room9_Text_ArchieYouMustDisappear_CameraSetup, MSGBOX_DEFAULT
++    @ Archie threatens the player; restore all live actor registers.
++    camera_orbit 180, 50, -10, 145
++    setvar VAR_0x8004, LOCALID_SEAFLOOR_CAVERN_ARCHIE
++    setvar VAR_0x8005, LOCALID_SEAFLOOR_CAVERN_MAXIE
++    setvar VAR_0x8006, LOCALID_SEAFLOOR_CAVERN_GRUNT_1
++    setvar VAR_0x8007, LOCALID_SEAFLOOR_CAVERN_GRUNT_2
++    msgbox SeafloorCavern_Room9_Text_ArchieYouMustDisappear_CameraTurn, MSGBOX_DEFAULT
++#else
+ 	msgbox SeafloorCavern_Room9_Text_ArchieYouMustDisappear, MSGBOX_DEFAULT
++#endif
+ 	trainerbattle_no_intro TRAINER_ARCHIE, SeafloorCavern_Room9_Text_ArchieDefeat
+ 	msgbox SeafloorCavern_Room9_Text_ArchieWithThisRedOrb, MSGBOX_DEFAULT
+ #ifdef PORT_BRIDGE
+@@ -262,6 +273,17 @@
+ 	.string "For the realization of my dream,\n"
+ 	.string "you must disappear now!$"
+ 
++#ifdef PORT_BRIDGE
++SeafloorCavern_Room9_Text_ArchieYouMustDisappear_CameraSetup:
++	.string "ARCHIE: It surprises me, how you've\n"
++	.string "managed to chase me here.\p"
++	.string "But that's all over now.$"
++
++SeafloorCavern_Room9_Text_ArchieYouMustDisappear_CameraTurn:
++	.string "For the realization of my dream,\n"
++	.string "you must disappear now!$"
++#endif
++
+ SeafloorCavern_Room9_Text_ArchieDefeat:
+ 	.string "What?!\n"
+ 	.string "I lost to a mere child like you?!$"
+--- a/data/maps/SkyPillar_Outside/scripts.inc
++++ b/data/maps/SkyPillar_Outside/scripts.inc
+@@ -45,7 +45,14 @@
+     @ A small push gives urgency to the opened door, before the quake.
+     camera_orbit 480, 55, -10, 125
+ #endif
++#ifdef PORT_BRIDGE
++    msgbox SkyPillar_Outside_Text_OpenedDoorToSkyPillar_CameraSetup, MSGBOX_DEFAULT
++    @ Wallace switches from apology to the opened door.
++    camera_orbit 180, 55, -10, 145
++    msgbox SkyPillar_Outside_Text_OpenedDoorToSkyPillar_CameraTurn, MSGBOX_DEFAULT
++#else
+ 	msgbox SkyPillar_Outside_Text_OpenedDoorToSkyPillar, MSGBOX_DEFAULT
++#endif
+ 	closemessage
+ #ifdef PORT_BRIDGE
+     @ Return before the original earthquake and camera effects.
+@@ -162,6 +169,18 @@
+ 	.string "I've opened the locked door of\n"
+ 	.string "the SKY PILLAR.\p"
+ 	.string "{PLAYER}{KUN}, let's be on our way!$"
++
++#ifdef PORT_BRIDGE
++SkyPillar_Outside_Text_OpenedDoorToSkyPillar_CameraSetup:
++	.string "WALLACE: Oh, my, I'm terribly sorry!\p"
++	.string "In my haste, I didn't notice that\n"
++	.string "I'd left you behind!$"
++
++SkyPillar_Outside_Text_OpenedDoorToSkyPillar_CameraTurn:
++	.string "I've opened the locked door of\n"
++	.string "the SKY PILLAR.\p"
++	.string "{PLAYER}{KUN}, let's be on our way!$"
++#endif
+ 
+ SkyPillar_Outside_Text_EarthquakeNotMomentToWaste:
+ 	.string "WALLACE: It's an earthquake!\p"
+--- a/data/maps/SootopolisCity/scripts.inc
++++ b/data/maps/SootopolisCity/scripts.inc
+@@ -912,7 +912,14 @@
+     camera_focus LOCALID_SOOTOPOLIS_STEVEN, 120
+     camera_orbit 600, 55, -8, 125
+ #endif
++#ifdef PORT_BRIDGE
++    msgbox SootopolisCity_Text_InvolvedWithCrisisComeWithMe_CameraSetup, MSGBOX_DEFAULT
++    @ Steven turns from the crisis to the player.
++    camera_orbit 240, 55, -10, 145
++    msgbox SootopolisCity_Text_InvolvedWithCrisisComeWithMe_CameraTurn, MSGBOX_DEFAULT
++#else
+ 	msgbox SootopolisCity_Text_InvolvedWithCrisisComeWithMe, MSGBOX_DEFAULT
++#endif
+ 	closemessage
+ #ifdef PORT_BRIDGE
+     camera_follow TRUE
+@@ -1645,6 +1652,25 @@
+ 	.string "I'd like you to meet.\p"
+ 	.string "Come with me, please.$"
+ 
++#ifdef PORT_BRIDGE
++SootopolisCity_Text_InvolvedWithCrisisComeWithMe_CameraSetup:
++	.string "STEVEN: Those POKéMON fighting…\n"
++	.string "GROUDON… And KYOGRE…\p"
++	.string "The two super-ancient POKéMON\n"
++	.string "were awakened from a long sleep…\p"
++	.string "And now they are smashing each other\n"
++	.string "with their uncontrollable energy…$"
++
++SootopolisCity_Text_InvolvedWithCrisisComeWithMe_CameraTurn:
++	.string "…{PLAYER}{KUN}.\p"
++	.string "You being here now I'll take to mean\n"
++	.string "that you're prepared to become\l"
++	.string "involved in this crisis.\p"
++	.string "Well, then, there's someone that\n"
++	.string "I'd like you to meet.\p"
++	.string "Come with me, please.$"
++#endif
++
+ SootopolisCity_Text_DoesThisMakeYourFearPokemon:
+ 	.string "STEVEN: Listen, {PLAYER}{KUN}.\p"
+ 	.string "Does seeing GROUDON and KYOGRE make\n"

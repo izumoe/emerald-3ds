@@ -1,0 +1,27 @@
+--- a/data/maps/Route104/scripts.inc
++++ b/data/maps/Route104/scripts.inc
+@@ -435,6 +435,7 @@
+ Route104_EventScript_DeliverLetterReminder::
+ 	msgbox Route104_Text_LandedInDewfordDeliverLetter, MSGBOX_DEFAULT
+ #ifdef PORT_BRIDGE
++    call_if_unset FLAG_UNUSED_0x023, Route104_CameraDewfordReveal
+     camera_return 60
+     waitcamera
+     camera_end
+@@ -1199,3 +1200,16 @@
+ 	.string "making POKéMON battle.\p"
+ 	.string "Like MR. BRINEY, it's important to\n"
+ 	.string "become friends with your POKéMON.$"
++
++#ifdef PORT_BRIDGE
++@ Port reservation: FLAG_UNUSED_0x023 records the first arrival by boat.
++Route104_CameraDewfordReveal::
++    setflag FLAG_UNUSED_0x023
++    @ The original landing scene owns camera_scene and its skip state.
++    camera_anchor 8, 6
++    camera_height 16
++    camera_view 1, 100, 45, 0
++    waitcamera
++    camera_hold 90
++    return
++#endif

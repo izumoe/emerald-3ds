@@ -1,0 +1,58 @@
+--- a/data/maps/SootopolisCity/scripts.inc
++++ b/data/maps/SootopolisCity/scripts.inc
+@@ -196,6 +196,15 @@
+ 	setvar VAR_0x8004, FALSE /* Just do Groudon/Kyogre fight scene*/
+ 	special Script_DoRayquazaScene
+ 	waitstate
++#ifdef PORT_BRIDGE
++    camera_scene
++    camera_anchor 31, 44
++    camera_height 12
++    camera_view 1, 90, 40, 0
++    waitcamera
++    @ Ease toward the opposing pair as the exchange builds.
++    camera_view 480, 75, 40, 0
++#endif
+ 	applymovement LOCALID_SOOTOPOLIS_KYOGRE, Common_Movement_WalkInPlaceFasterLeft
+ 	applymovement LOCALID_SOOTOPOLIS_GROUDON, Common_Movement_WalkInPlaceFasterRight
+ 	waitmovement 0
+@@ -242,6 +251,11 @@
+ 	applymovement LOCALID_SOOTOPOLIS_KYOGRE, SootopolisCity_Movement_KyogreMoveBack
+ 	applymovement LOCALID_SOOTOPOLIS_GROUDON, SootopolisCity_Movement_GroudonMoveBack
+ 	waitmovement 0
++#ifdef PORT_BRIDGE
++    camera_return 60
++    waitcamera
++    camera_end
++#endif
+ 	special SpawnCameraObject
+ 	applymovement LOCALID_SOOTOPOLIS_KYOGRE, SootopolisCity_Movement_KyogreIdle
+ 	applymovement LOCALID_SOOTOPOLIS_GROUDON, SootopolisCity_Movement_GroudonIdle
+@@ -296,6 +310,15 @@
+ 	setvar VAR_0x8004, FALSE /* Just do Groudon/Kyogre fight scene*/
+ 	special Script_DoRayquazaScene
+ 	waitstate
++#ifdef PORT_BRIDGE
++    camera_scene
++    camera_anchor 31, 44
++    camera_height 12
++    camera_view 1, 90, 40, 0
++    waitcamera
++    @ Ease toward the opposing pair as the exchange builds.
++    camera_view 480, 75, 40, 0
++#endif
+ 	applymovement LOCALID_SOOTOPOLIS_KYOGRE, Common_Movement_WalkInPlaceFasterLeft
+ 	applymovement LOCALID_SOOTOPOLIS_GROUDON, Common_Movement_WalkInPlaceFasterRight
+ 	waitmovement 0
+@@ -342,6 +365,11 @@
+ 	applymovement LOCALID_SOOTOPOLIS_KYOGRE, SootopolisCity_Movement_KyogreMoveBack
+ 	applymovement LOCALID_SOOTOPOLIS_GROUDON, SootopolisCity_Movement_GroudonMoveBack
+ 	waitmovement 0
++#ifdef PORT_BRIDGE
++    camera_return 60
++    waitcamera
++    camera_end
++#endif
+ 	special SpawnCameraObject
+ 	applymovement LOCALID_SOOTOPOLIS_KYOGRE, SootopolisCity_Movement_KyogreIdle
+ 	applymovement LOCALID_SOOTOPOLIS_GROUDON, SootopolisCity_Movement_GroudonIdle

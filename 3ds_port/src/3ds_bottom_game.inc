@@ -1189,6 +1189,9 @@ enum
     HIT_DEX_ANY,
     HIT_DEX_PARAM = HIT_ACTION,     /* + parameter * 2, + 1 on */
     HIT_DEX_GO = HIT_ACTION + 12,   /* + 0 SEARCH, 1 SHIFT */
+    HIT_DEX_NOTES = HIT_TARGET,
+    HIT_DEX_NOTES_PREV,
+    HIT_DEX_NOTES_NEXT,
 };
 #define DEX_LEFT_W 104
 #define DEX_LIST_X (AREA_X + DEX_LEFT_W + 4)
@@ -1331,10 +1334,11 @@ static void DrawDexTabs(const ViewState *s)
 {
     static const char *const names[][7] = {
         {"INFO", "INFO", "INFO", "INFO", "INFO", "INFO", "せつめい"}, {"AREA", "ÁREA", "ZONE", "AREA", "ÁREA", "GEBIET", "ぶんぷ"},
-        {"CRY", "GRITO", "CRI", "VERSO", "GRITO", "RUF", "なきごえ"}, {"SIZE", "TAMAÑO", "TAILLE", "ALTEZZA", "TAMANHO", "GRÖSSE", "おおきさ"}};
-    int n = 4, gap = 2, tw = (AREA_W - 64 - gap * (n - 1)) / n, x = AREA_X, oy;
+        {"CRY", "GRITO", "CRI", "VERSO", "GRITO", "RUF", "なきごえ"}, {"SIZE", "TAMAÑO", "TAILLE", "ALTEZZA", "TAMANHO", "GRÖSSE", "おおきさ"},
+        {"NOTES", "NOTAS", "NOTES", "NOTE", "NOTAS", "NOTIZ", "メモ"}};
+    int n = 5, gap = 2, tw = (AREA_W - 50 - gap * (n - 1)) / n, x = AREA_X, oy;
     u8 state = s->dx.state;
-    int liveTab = state == CTR_DEX_VIEW_AREA ? 1 : state == CTR_DEX_VIEW_CRY ? 2 : state == CTR_DEX_VIEW_SIZE ? 3 : 0;
+    int liveTab = s->dexNotes ? 4 : state == CTR_DEX_VIEW_AREA ? 1 : state == CTR_DEX_VIEW_CRY ? 2 : state == CTR_DEX_VIEW_SIZE ? 3 : 0;
     /* On the entry the game's cursor (the D-pad's) is marked; SIZE is only
      * for a mon caught. */
     int cursor = state == CTR_DEX_VIEW_INFO ? s->dx.tabCursor : -1;
@@ -1342,16 +1346,19 @@ static void DrawDexTabs(const ViewState *s)
 
     for (int i = 0; i < n; ++i)
     {
-        bool8 live = i == liveTab, pressed = s->pressed == HIT_DEX_TAB + i, off = i == 3 && sizeOff;
+        u8 hit = i == 4 ? HIT_DEX_NOTES : HIT_DEX_TAB + i;
+        const u8 *label = Ascii(CTR_TEXT(names[i][0], names[i][1], names[i][2], names[i][3], names[i][4], names[i][5], names[i][6]));
+        bool8 live = i == liveTab, pressed = s->pressed == hit;
+        bool8 off = (i == 3 && sizeOff) || (i == 4 && (!s->dx.owned || state != CTR_DEX_VIEW_INFO));
 
         oy = Plate(x, AREA_Y, tw, DEX_TAB_H, live || pressed ? sEmerald : off ? sGroupOff : sLight,
                    pressed ? PLATE_STATE_PRESSED : PLATE_STATE_NORMAL);
-        TextIn(Ascii(CTR_TEXT(names[i][0], names[i][1], names[i][2], names[i][3], names[i][4], names[i][5], names[i][6])), x, oy, tw, DEX_TAB_H, &sSmall, 'c',
+        TextIn(label, x, oy, tw, DEX_TAB_H, FitFont(&sSmall, label, tw - 5), 'c',
                live || pressed ? STYLE_WHITE : off ? STYLE_GRAY : STYLE_INK, 3);
-        if (i == cursor && !live)
+        if (i == cursor && !live && i != 4)
             DexTabCursor(x, oy, tw);
         if (!live && !off)
-            AddHit(x, AREA_Y, tw, DEX_TAB_H, HIT_DEX_TAB + i);
+            AddHit(x, AREA_Y, tw, DEX_TAB_H, hit);
         x += tw + gap;
     }
     {
@@ -1364,6 +1371,108 @@ static void DrawDexTabs(const ViewState *s)
         if (cursor == 4)
             DexTabCursor(x, oy, w);
         AddHit(x, AREA_Y, w, DEX_TAB_H, HIT_CANCEL);
+    }
+}
+
+/* Page 0 lists evolution methods; later pages list the game's level-up moves. */
+static u8 DexNotesPages(u16 species)
+{
+    unsigned count = 0;
+    if (!species || species >= NUM_SPECIES || !gLevelUpLearnsets[species])
+        return 1;
+    while (count < 128 && gLevelUpLearnsets[species][count] != LEVEL_UP_END)
+        ++count;
+    return 1 + (count + 5) / 6;
+}
+
+static void DexEvolutionMethod(const struct Evolution *e, u8 *out)
+{
+    char text[64];
+    u8 item[ITEM_NAME_LENGTH + 1];
+    const char *phrase = NULL;
+    switch (e->method)
+    {
+    case EVO_FRIENDSHIP: phrase = "FRIENDSHIP + LEVEL"; break;
+    case EVO_FRIENDSHIP_DAY: phrase = "FRIENDSHIP + LEVEL (DAY)"; break;
+    case EVO_FRIENDSHIP_NIGHT: phrase = "FRIENDSHIP + LEVEL (NIGHT)"; break;
+    case EVO_LEVEL: case EVO_LEVEL_NINJASK:
+        snprintf(text, sizeof(text), "LEVEL %u", e->param); phrase = text; break;
+    case EVO_LEVEL_ATK_GT_DEF: snprintf(text, sizeof(text), "LEVEL %u, ATK ABOVE DEF", e->param); phrase = text; break;
+    case EVO_LEVEL_ATK_EQ_DEF: snprintf(text, sizeof(text), "LEVEL %u, ATK = DEF", e->param); phrase = text; break;
+    case EVO_LEVEL_ATK_LT_DEF: snprintf(text, sizeof(text), "LEVEL %u, ATK BELOW DEF", e->param); phrase = text; break;
+    case EVO_LEVEL_SILCOON: case EVO_LEVEL_CASCOON:
+        snprintf(text, sizeof(text), "LEVEL %u, PERSONALITY", e->param); phrase = text; break;
+    case EVO_LEVEL_SHEDINJA:
+        snprintf(text, sizeof(text), "LEVEL %u, EMPTY SLOT + POKé BALL", e->param); phrase = text; break;
+    case EVO_BEAUTY: snprintf(text, sizeof(text), "BEAUTY %u + LEVEL", e->param); phrase = text; break;
+    case EVO_TRADE: phrase = CtrExtras_Get("trade_evo") ? "TRADE OR LEVEL 40" : "TRADE"; break;
+    case EVO_TRADE_ITEM: phrase = CtrExtras_Get("trade_evo") ? "TRADE OR LEVEL 40, HOLD " : "TRADE, HOLD "; break;
+    case EVO_ITEM: phrase = "USE "; break;
+    default: phrase = "SPECIAL CONDITIONS"; break;
+    }
+    StringCopy(out, Ascii(phrase));
+    if ((e->method == EVO_ITEM || e->method == EVO_TRADE_ITEM) && e->param > ITEM_NONE && e->param < ITEMS_COUNT)
+    {
+        CopyItemName(e->param, item);
+        StringAppend(out, item);
+    }
+}
+
+static void DrawDexNotes(const ViewState *s)
+{
+    u16 species = s->dx.species;
+    unsigned pages = DexNotesPages(species), page = s->dexNotesPage % pages;
+    int y = AREA_Y + DEX_TAB_H + 3, oy;
+    char heading[32];
+
+    DrawDexTabs(s);
+    oy = Plate(AREA_X, y, AREA_W, AREA_Y + AREA_H - y, sCreamPlate, PLATE_STATE_NORMAL);
+    if (!page)
+        snprintf(heading, sizeof(heading), "EVOLUTION");
+    else
+        snprintf(heading, sizeof(heading), "LEVEL-UP MOVES %u/%u", page, pages - 1);
+    TextIn(Ascii(heading), AREA_X + 32, oy + 2, AREA_W - 64, 18, &sSmall, 'c', STYLE_GREEN, 2);
+    DrawArrow(AREA_X + 12, oy + 8, -1, sStyle[STYLE_GREEN].fg);
+    DrawArrow(AREA_X + AREA_W - 17, oy + 8, 1, sStyle[STYLE_GREEN].fg);
+    AddHit(AREA_X, y, 35, 21, HIT_DEX_NOTES_PREV);
+    AddHit(AREA_X + AREA_W - 35, y, 35, 21, HIT_DEX_NOTES_NEXT);
+    if (!page)
+    {
+        unsigned row = 0;
+        for (unsigned i = 0; i < EVOS_PER_MON; ++i)
+        {
+            const struct Evolution *e = &gEvolutionTable[species][i];
+            const u8 *name;
+            u8 method[96];
+            int ry;
+            if (!e->method || !e->targetSpecies || e->targetSpecies >= NUM_SPECIES)
+                continue;
+            ry = y + 22 + row++ * 23;
+            name = GetSetPokedexFlag(SpeciesToNationalPokedexNum(e->targetSpecies), FLAG_GET_SEEN)
+                ? gSpeciesNames[e->targetSpecies] : Ascii("???");
+            if (!(row & 1)) FillRgb(AREA_X + 4, ry, AREA_W - 8, 23, sOddRow);
+            StyledStr(&sSmall, name, AREA_X + 9, ry, STYLE_INK);
+            DexEvolutionMethod(e, method);
+            StyledStr(FitFont(&sSmall, method, AREA_W - 18), method, AREA_X + 9, ry + 11, STYLE_GRAY);
+        }
+        if (!row)
+            TextIn(Ascii("NO KNOWN EVOLUTION"), AREA_X + 6, y + 30, AREA_W - 12, 70, &sSmall, 'c', STYLE_GRAY, 4);
+    }
+    else
+    {
+        const u16 *moves = gLevelUpLearnsets[species];
+        unsigned first = (page - 1) * 6, count = 0;
+        while (count < 128 && moves[count] != LEVEL_UP_END) ++count;
+        for (unsigned i = 0; i < 6 && first + i < count; ++i)
+        {
+            u16 entry = moves[first + i], move = entry & LEVEL_UP_MOVE_ID;
+            int ry = y + 23 + i * 19;
+            if (i & 1) FillRgb(AREA_X + 4, ry, AREA_W - 8, 19, sOddRow);
+            snprintf(heading, sizeof(heading), "LV %u", entry >> 9);
+            StyledStr(&sSmall, Ascii(heading), AREA_X + 10, ry + 3, STYLE_GRAY);
+            if (move < MOVES_COUNT)
+                StyledStr(FitFont(&sSmall, gMoveNames[move], AREA_W - 75), gMoveNames[move], AREA_X + 70, ry + 3, STYLE_INK);
+        }
     }
 }
 
@@ -1742,7 +1851,7 @@ static void DrawGameDex(const ViewState *s)
 {
     switch (s->dx.state)
     {
-    case CTR_DEX_VIEW_INFO: DrawDexInfo(s); break;
+    case CTR_DEX_VIEW_INFO: if (s->dexNotes) DrawDexNotes(s); else DrawDexInfo(s); break;
     case CTR_DEX_VIEW_MENU: DrawDexMenu(s); break;
     case CTR_DEX_VIEW_SEARCH: DrawDexSearch(s); break;
     case CTR_DEX_VIEW_AREA: DrawDexArea(s); break;
@@ -1754,8 +1863,22 @@ static void DrawGameDex(const ViewState *s)
 
 static void DexTap(const ViewState *s, u8 id)
 {
-    (void)s;
-    if (id >= HIT_DEX_MENU && id < HIT_DEX_MENU + 5)
+    if (id == HIT_DEX_NOTES && s->dx.owned && s->dx.state == CTR_DEX_VIEW_INFO)
+    {
+        sDexNotes = TRUE;
+        sDexNotesPage = 0;
+        sDexNotesSpecies = s->dx.species;
+        PlaySE(SE_SELECT);
+    }
+    else if (s->dexNotes && (id == HIT_DEX_NOTES_NEXT || id == HIT_DEX_NOTES_PREV))
+    {
+        u8 n = DexNotesPages(s->dx.species);
+        sDexNotesPage = (sDexNotesPage + (id == HIT_DEX_NOTES_NEXT ? 1 : n - 1)) % n;
+        PlaySE(SE_SELECT);
+    }
+    else if (s->dexNotes && (id == HIT_CANCEL || id == HIT_DEX_TAB))
+        sDexNotes = FALSE;
+    else if (id >= HIT_DEX_MENU && id < HIT_DEX_MENU + 5)
         CtrPokedex_NativeTap(CTR_DEX_TAP_MENU, id - HIT_DEX_MENU);
     else if (id == HIT_DEX_MENU_CLOSE)
         CtrPokedex_NativeTap(CTR_DEX_TAP_MENU, 0xFF);
@@ -1772,7 +1895,10 @@ static void DexTap(const ViewState *s, u8 id)
     else if (id == HIT_DEX_SEARCH)
         CtrPokedex_NativeTap(CTR_DEX_TAP_SEARCH, 0);
     else if (id >= HIT_DEX_TAB && id < HIT_DEX_TAB + 4)
+    {
+        sDexNotes = FALSE;
         CtrPokedex_NativeTap(CTR_DEX_TAP_TAB, id - HIT_DEX_TAB);
+    }
     else if (id == HIT_CANCEL)
         CtrPokedex_NativeTap(CTR_DEX_TAP_BACK, 0);
 }
@@ -1790,6 +1916,8 @@ static bool8 DexTouch(const ViewState *s, u8 phase, int x, int y, bool8 start)
     if (start)
     {
         sKind = 0;
+        if (s->dexNotes)
+            return FALSE;
         if (v->state == CTR_DEX_VIEW_LIST && y >= DEX_LIST_Y && y < DEX_LIST_Y + DEX_LIST_H)
         {
             if (x >= DEX_LIST_X && x < DEX_BAR_X)

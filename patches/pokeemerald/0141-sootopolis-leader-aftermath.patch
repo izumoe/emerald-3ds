@@ -1,0 +1,79 @@
+--- a/data/maps/SootopolisCity/scripts.inc
++++ b/data/maps/SootopolisCity/scripts.inc
+@@ -1394,9 +1394,22 @@
+ 
+ SootopolisCity_EventScript_Maxie::
+ 	lockall
++#ifdef PORT_BRIDGE
++    camera_pair LOCALID_PLAYER, LOCALID_SOOTOPOLIS_MAXIE
++    camera_height 8
++    camera_orbit 72, 60, -6, 115
++    waitcamera
++    @ A quiet push suits the leaders' crisis and aftermath conversations.
++    camera_orbit 900, 52, -6, 115
++#endif
+ 	goto_if_eq VAR_SOOTOPOLIS_CITY_STATE, 5, SootopolisCity_EventScript_MaxieRayquaza
+ 	msgbox SootopolisCity_Text_GroudonPleaseStop, MSGBOX_DEFAULT
+ 	closemessage
++#ifdef PORT_BRIDGE
++    camera_return 48
++    waitcamera
++    camera_end
++#endif
+ 	releaseall
+ 	end
+ 
+@@ -1404,14 +1417,32 @@
+ 	msgbox SootopolisCity_Text_AfterAllOurScheming, MSGBOX_DEFAULT
+ 	setflag FLAG_MET_MAXIE_SOOTOPOLIS
+ 	goto_if_set FLAG_MET_ARCHIE_SOOTOPOLIS, SootopolisCity_EventScript_MaxieArchieLeave
++#ifdef PORT_BRIDGE
++    camera_return 48
++    waitcamera
++    camera_end
++#endif
+ 	releaseall
+ 	end
+ 
+ SootopolisCity_EventScript_Archie::
+ 	lockall
++#ifdef PORT_BRIDGE
++    camera_pair LOCALID_PLAYER, LOCALID_SOOTOPOLIS_ARCHIE
++    camera_height 8
++    camera_orbit 72, 60, -6, 65
++    waitcamera
++    @ A quiet push suits the leaders' crisis and aftermath conversations.
++    camera_orbit 900, 52, -6, 65
++#endif
+ 	goto_if_eq VAR_SOOTOPOLIS_CITY_STATE, 5, SootopolisCity_EventScript_ArchieRayquaza
+ 	msgbox SootopolisCity_Text_KyogreCalmDown, MSGBOX_DEFAULT
+ 	closemessage
++#ifdef PORT_BRIDGE
++    camera_return 48
++    waitcamera
++    camera_end
++#endif
+ 	releaseall
+ 	end
+ 
+@@ -1419,10 +1450,20 @@
+ 	msgbox SootopolisCity_Text_TryingMeaninglessToPokemon, MSGBOX_DEFAULT
+ 	setflag FLAG_MET_ARCHIE_SOOTOPOLIS
+ 	goto_if_set FLAG_MET_MAXIE_SOOTOPOLIS, SootopolisCity_EventScript_MaxieArchieLeave
++#ifdef PORT_BRIDGE
++    camera_return 48
++    waitcamera
++    camera_end
++#endif
+ 	releaseall
+ 	end
+ 
+ SootopolisCity_EventScript_MaxieArchieLeave::
++#ifdef PORT_BRIDGE
++    camera_return 48
++    waitcamera
++    camera_end
++#endif
+ 	setflag FLAG_HIDE_SOOTOPOLIS_CITY_MAXIE
+ 	setflag FLAG_HIDE_SOOTOPOLIS_CITY_ARCHIE
+ 	setflag FLAG_SOOTOPOLIS_ARCHIE_MAXIE_LEAVE

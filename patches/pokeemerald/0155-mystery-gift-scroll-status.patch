@@ -1,0 +1,228 @@
+--- a/src/main_menu.c
++++ b/src/main_menu.c
+@@ -11,6 +11,10 @@
+ #include "gpu_regs.h"
+ #include "graphics.h"
+ #include "international_string_util.h"
++#include "item.h"
++#ifdef PORT_BRIDGE
++#include "port_event_promos.h"
++#endif
+ #include "link.h"
+ #include "malloc.h"
+ #include "main.h"
+@@ -1110,13 +1114,142 @@
+ }
+ 
+ #ifdef PORT_BRIDGE
+-// A local, offline ticket selector. Selecting a gift continues the saved game;
+-// the field bridge queues it for the Pokemon Center delivery man.
++// Offline gifts are queued for the Pokemon Center delivery man.
+ extern u8 gPortPendingGift;
+ static const u8 sPortGiftQuestion[] = _("Which gift do you want?");
+ static const u8 sPortGiftAurora[] = _("AURORATICKET");
+ static const u8 sPortGiftMystic[] = _("MYSTICTICKET");
+ static const u8 sPortGiftEon[] = _("EON TICKET");
++static const u8 sPortGiftClaimed[] = _("CLAIMED");
++static const u8 sPortGiftPending[] = _("WAITING");
++static const u8 sPortGiftScrollHint[] = _("UP/DOWN: SCROLL");
++
++static const u8 sPortPromoName0[] = _("10A CELEBI");
++static const u8 sPortPromoName1[] = _("10A BULBASAUR");
++static const u8 sPortPromoName2[] = _("10A CHARIZARD");
++static const u8 sPortPromoName3[] = _("10A BLASTOISE");
++static const u8 sPortPromoName4[] = _("10A PIKACHU");
++static const u8 sPortPromoName5[] = _("10A ALAKAZAM");
++static const u8 sPortPromoName6[] = _("10A ARTICUNO");
++static const u8 sPortPromoName7[] = _("10A ZAPDOS");
++static const u8 sPortPromoName8[] = _("10A MOLTRES");
++static const u8 sPortPromoName9[] = _("10A DRAGONITE");
++static const u8 sPortPromoName10[] = _("10A TYPHLOSION");
++static const u8 sPortPromoName11[] = _("10A ESPEON");
++static const u8 sPortPromoName12[] = _("10A UMBREON");
++static const u8 sPortPromoName13[] = _("10A RAIKOU");
++static const u8 sPortPromoName14[] = _("10A ENTEI");
++static const u8 sPortPromoName15[] = _("10A SUICUNE");
++static const u8 sPortPromoName16[] = _("10A TYRANITAR");
++static const u8 sPortPromoName17[] = _("10A BLAZIKEN");
++static const u8 sPortPromoName18[] = _("10A ABSOL");
++static const u8 sPortPromoName19[] = _("10A LATIAS");
++static const u8 sPortPromoName20[] = _("10A LATIOS");
++static const u8 sPortPromoName21[] = _("MYSTRY MEW");
++static const u8 sPortPromoName22[] = _("SPACE C DEOXYS");
++static const u8 sPortPromoName23[] = _("ROCKS METANG");
++
++struct PortGiftEntry
++{
++    const u8 *name;
++    u16 item, claimedFlag, pendingFlag, extraClaimedFlag;
++    u8 selection;
++};
++
++static const struct PortGiftEntry sPortGifts[] =
++{
++    {sPortGiftAurora, ITEM_AURORA_TICKET, FLAG_RECEIVED_AURORA_TICKET, FLAG_PORT_PENDING_AURORA, FLAG_BATTLED_DEOXYS, 1},
++    {sPortGiftMystic, ITEM_MYSTIC_TICKET, FLAG_RECEIVED_MYSTIC_TICKET, FLAG_PORT_PENDING_MYSTIC, 0, 2},
++    {sPortGiftEon, ITEM_EON_TICKET, FLAG_ENABLE_SHIP_SOUTHERN_ISLAND, FLAG_PORT_PENDING_EON, 0, 3},
++    {sPortPromoName0, 0, PORT_PROMO_CLAIM_FLAG_BASE + 0, 0, 0, PORT_PROMO_FIRST_SELECTION + 0},
++    {sPortPromoName1, 0, PORT_PROMO_CLAIM_FLAG_BASE + 1, 0, 0, PORT_PROMO_FIRST_SELECTION + 1},
++    {sPortPromoName2, 0, PORT_PROMO_CLAIM_FLAG_BASE + 2, 0, 0, PORT_PROMO_FIRST_SELECTION + 2},
++    {sPortPromoName3, 0, PORT_PROMO_CLAIM_FLAG_BASE + 3, 0, 0, PORT_PROMO_FIRST_SELECTION + 3},
++    {sPortPromoName4, 0, PORT_PROMO_CLAIM_FLAG_BASE + 4, 0, 0, PORT_PROMO_FIRST_SELECTION + 4},
++    {sPortPromoName5, 0, PORT_PROMO_CLAIM_FLAG_BASE + 5, 0, 0, PORT_PROMO_FIRST_SELECTION + 5},
++    {sPortPromoName6, 0, PORT_PROMO_CLAIM_FLAG_BASE + 6, 0, 0, PORT_PROMO_FIRST_SELECTION + 6},
++    {sPortPromoName7, 0, PORT_PROMO_CLAIM_FLAG_BASE + 7, 0, 0, PORT_PROMO_FIRST_SELECTION + 7},
++    {sPortPromoName8, 0, PORT_PROMO_CLAIM_FLAG_BASE + 8, 0, 0, PORT_PROMO_FIRST_SELECTION + 8},
++    {sPortPromoName9, 0, PORT_PROMO_CLAIM_FLAG_BASE + 9, 0, 0, PORT_PROMO_FIRST_SELECTION + 9},
++    {sPortPromoName10, 0, PORT_PROMO_CLAIM_FLAG_BASE + 10, 0, 0, PORT_PROMO_FIRST_SELECTION + 10},
++    {sPortPromoName11, 0, PORT_PROMO_CLAIM_FLAG_BASE + 11, 0, 0, PORT_PROMO_FIRST_SELECTION + 11},
++    {sPortPromoName12, 0, PORT_PROMO_CLAIM_FLAG_BASE + 12, 0, 0, PORT_PROMO_FIRST_SELECTION + 12},
++    {sPortPromoName13, 0, PORT_PROMO_CLAIM_FLAG_BASE + 13, 0, 0, PORT_PROMO_FIRST_SELECTION + 13},
++    {sPortPromoName14, 0, PORT_PROMO_CLAIM_FLAG_BASE + 14, 0, 0, PORT_PROMO_FIRST_SELECTION + 14},
++    {sPortPromoName15, 0, PORT_PROMO_CLAIM_FLAG_BASE + 15, 0, 0, PORT_PROMO_FIRST_SELECTION + 15},
++    {sPortPromoName16, 0, PORT_PROMO_CLAIM_FLAG_BASE + 16, 0, 0, PORT_PROMO_FIRST_SELECTION + 16},
++    {sPortPromoName17, 0, PORT_PROMO_CLAIM_FLAG_BASE + 17, 0, 0, PORT_PROMO_FIRST_SELECTION + 17},
++    {sPortPromoName18, 0, PORT_PROMO_CLAIM_FLAG_BASE + 18, 0, 0, PORT_PROMO_FIRST_SELECTION + 18},
++    {sPortPromoName19, 0, PORT_PROMO_CLAIM_FLAG_BASE + 19, 0, 0, PORT_PROMO_FIRST_SELECTION + 19},
++    {sPortPromoName20, 0, PORT_PROMO_CLAIM_FLAG_BASE + 20, 0, 0, PORT_PROMO_FIRST_SELECTION + 20},
++    {sPortPromoName21, 0, PORT_PROMO_CLAIM_FLAG_BASE + 21, 0, 0, PORT_PROMO_FIRST_SELECTION + 21},
++    {sPortPromoName22, 0, PORT_PROMO_CLAIM_FLAG_BASE + 22, 0, 0, PORT_PROMO_FIRST_SELECTION + 22},
++    {sPortPromoName23, 0, PORT_PROMO_CLAIM_FLAG_BASE + 23, 0, 0, PORT_PROMO_FIRST_SELECTION + 23},
++};
++
++// The title menu is backed by the loaded save. Check its key-item pocket
++// directly so a save inside the Battle Pyramid still reports normal tickets.
++static bool8 PortGiftHasItem(u16 item)
++{
++    u8 i;
++    for (i = 0; i < BAG_KEYITEMS_COUNT; i++)
++    {
++        const struct ItemSlot *slot = &gSaveBlock1Ptr->bagPocket_KeyItems[i];
++        if (slot->itemId == item && (u16)(slot->quantity ^ gSaveBlock2Ptr->encryptionKey))
++            return TRUE;
++    }
++    return FALSE;
++}
++
++static bool8 PortGiftIsClaimed(const struct PortGiftEntry *gift)
++{
++    return FlagGet(gift->claimedFlag) || (gift->item && PortGiftHasItem(gift->item))
++        || (gift->extraClaimedFlag && FlagGet(gift->extraClaimedFlag));
++}
++
++static bool8 PortGiftIsPending(const struct PortGiftEntry *gift)
++{
++    if (gift->selection < PORT_PROMO_FIRST_SELECTION)
++        return FlagGet(gift->pendingFlag);
++    else
++    {
++        u8 index = gift->selection - PORT_PROMO_FIRST_SELECTION;
++        u16 var = index < 16 ? PORT_PROMO_PENDING_LOW : PORT_PROMO_PENDING_HIGH;
++        return (VarGet(var) & (1u << (index % 16))) != 0;
++    }
++}
++
++static void DrawPortGiftList(u8 taskId)
++{
++    u8 row;
++    u8 top = gTasks[taskId].data[2];
++    FillWindowPixelBuffer(2, PIXEL_FILL(0xA));
++    AddTextPrinterParameterized3(2, FONT_NORMAL, 0, 1, sTextColor_Headers, TEXT_SKIP_DRAW, sPortGiftQuestion);
++    if (ARRAY_COUNT(sPortGifts) > 3)
++        AddTextPrinterParameterized3(2, FONT_NORMAL, 0, 21, sTextColor_Headers, TEXT_SKIP_DRAW, sPortGiftScrollHint);
++    PutWindowTilemap(2);
++    CopyWindowToVram(2, COPYWIN_GFX);
++    DrawMainMenuWindowBorder(&sWindowTemplates_MainMenu[2], MAIN_MENU_BORDER_TILE);
++    for (row = 0; row < 3; row++)
++    {
++        u8 windowId = row + 3;
++        u8 index = top + row;
++        FillWindowPixelBuffer(windowId, PIXEL_FILL(0xA));
++        if (index < ARRAY_COUNT(sPortGifts))
++        {
++            const struct PortGiftEntry *gift = &sPortGifts[index];
++            const u8 *status = PortGiftIsClaimed(gift) ? sPortGiftClaimed
++                : PortGiftIsPending(gift) ? sPortGiftPending : NULL;
++            AddTextPrinterParameterized3(windowId, FONT_NORMAL, 0, 1, sTextColor_Headers, TEXT_SKIP_DRAW, gift->name);
++            if (status)
++                AddTextPrinterParameterized3(windowId, FONT_NORMAL, 148, 1, sTextColor_Headers, TEXT_SKIP_DRAW, status);
++        }
++        PutWindowTilemap(windowId);
++        CopyWindowToVram(windowId, COPYWIN_GFX);
++        DrawMainMenuWindowBorder(&sWindowTemplates_MainMenu[windowId], MAIN_MENU_BORDER_TILE);
++    }
++    HighlightSelectedMainMenuItem(HAS_MYSTERY_GIFT, 1 + gTasks[taskId].tCurrItem - top, FALSE);
++}
+ 
+ static void Task_PortGiftContinue(u8 taskId)
+ {
+@@ -1143,52 +1276,50 @@
+     s16 *data = gTasks[taskId].data;
+     if (gPaletteFade.active)
+         return;
+-    if (JOY_NEW(DPAD_UP) && tCurrItem > 1)
++    if (JOY_NEW(DPAD_UP) && tCurrItem > 0)
+     {
+         tCurrItem--;
++        if (tCurrItem < data[2]) data[2] = tCurrItem;
+         PlaySE(SE_SELECT);
++        DrawPortGiftList(taskId);
+     }
+-    else if (JOY_NEW(DPAD_DOWN) && tCurrItem < 3)
++    else if (JOY_NEW(DPAD_DOWN) && tCurrItem + 1 < ARRAY_COUNT(sPortGifts))
+     {
+         tCurrItem++;
++        if (tCurrItem >= data[2] + 3) data[2] = tCurrItem - 2;
+         PlaySE(SE_SELECT);
++        DrawPortGiftList(taskId);
+     }
+     else if (JOY_NEW(B_BUTTON))
+     {
+         PlaySE(SE_SELECT);
+         BeginNormalPaletteFade(PALETTES_ALL, 0, 0, 16, RGB_BLACK);
+         gTasks[taskId].func = Task_PortGiftCancel;
+-        return;
+     }
+     else if (JOY_NEW(A_BUTTON))
+     {
++        const struct PortGiftEntry *gift = &sPortGifts[tCurrItem];
++        if (PortGiftIsClaimed(gift) || PortGiftIsPending(gift))
++        {
++            PlaySE(SE_FAILURE);
++            return;
++        }
+         PlaySE(SE_SELECT);
+-        gPortPendingGift = tCurrItem;
++        gPortPendingGift = gift->selection;
+         BeginNormalPaletteFade(PALETTES_ALL, 0, 0, 16, RGB_BLACK);
+         gTasks[taskId].func = Task_PortGiftContinue;
+-        return;
+     }
+-    HighlightSelectedMainMenuItem(HAS_MYSTERY_GIFT, tCurrItem, FALSE);
+ }
+ 
+ static void StartPortGiftMenu(u8 taskId)
+ {
+-    const u8 *texts[] = {sPortGiftQuestion, sPortGiftAurora, sPortGiftMystic, sPortGiftEon};
+-    u8 i;
+-    for (i = 0; i < ARRAY_COUNT(texts); i++)
+-    {
+-        u8 windowId = i + 2;
+-        FillWindowPixelBuffer(windowId, PIXEL_FILL(0xA));
+-        AddTextPrinterParameterized3(windowId, FONT_NORMAL, 0, 1, sTextColor_Headers, TEXT_SKIP_DRAW, texts[i]);
+-        PutWindowTilemap(windowId);
+-        CopyWindowToVram(windowId, COPYWIN_GFX);
+-        DrawMainMenuWindowBorder(&sWindowTemplates_MainMenu[windowId], MAIN_MENU_BORDER_TILE);
+-    }
+-    gTasks[taskId].tCurrItem = 1;
+-    HighlightSelectedMainMenuItem(HAS_MYSTERY_GIFT, 1, FALSE);
++    gTasks[taskId].tCurrItem = 0;
++    gTasks[taskId].data[2] = 0;
++    DrawPortGiftList(taskId);
+     BeginNormalPaletteFade(PALETTES_ALL, 0, 16, 0, RGB_BLACK);
+     gTasks[taskId].func = Task_PortGiftInput;
+ }
++
+ #endif
+ 
+ static void Task_HandleMainMenuAPressed(u8 taskId)

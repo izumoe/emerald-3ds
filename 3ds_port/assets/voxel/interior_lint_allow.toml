@@ -53,6 +53,15 @@ backdrop = "the two computers' shadows on its top are drawn in the green the flo
 [allow.pc2f_counter]
 copied = "its side is its front's bands - the top's lip, the dark line under it, the lilac band, the panel - which run round its ends as along its front: the counter's make, not a drawer's edge"
 
+[allow.oceanic_museum_2f_exhibit_s]
+copied = "the display plinth's horizontal cream and gold bands continue around its end; they are not an image or lettering copied onto the side"
+
+[allow.oceanic_museum_2f_exhibit_n]
+copied = "the matching display plinth's horizontal cream and gold bands continue around its end"
+
+[allow.space_center_inside_2f_rail]
+under = "the openings between the railing's bars show the floor; the floor visible through those gaps is intentional"
+
 [allow.house_with_bed_bed_head]
 bleed = "its iron frame is drawn in the greys and white of the bed's foot board, the same frame at the other end: the head's own, not the bed's drawing on it (the pillow, which was, is its own piece)"
 foreign = "the texels it counts are that frame, taken for the bed's by the bleed above"

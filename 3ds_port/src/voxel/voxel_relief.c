@@ -5,7 +5,7 @@
  * Layout (little endian):
  *   "VXL4", u16 layouts, u16 side (5)
  *   layouts x 14: u16 layout id, u16 cells, u16 width (bit 15: once a
- *                 level map's, no longer read; bit 14: wide, its
+ *                 depth transition; bit 14: wide, its
  *                 cells' heights are s16 pixels; bits 10-13: the south
  *                 seam's ease, 8 px a unit, see EaseAt), u16 height (bit 15:
  *                 drawn; bit 14: heights in units of 2 pixels; bits 10-13:
@@ -27,7 +27,10 @@
  *                  background is the plain ground behind it - written, no
  *                  longer read; 2: VOXEL_RELIEF_GOES_ON; 4:
  *                  VOXEL_RELIEF_BLOCK_WALLS; 8: VOXEL_RELIEF_THIN_DECK;
- *                  16: VOXEL_RELIEF_FACE_TOP; 32: VOXEL_RELIEF_GOES_ON_FACE; 64: VOXEL_RELIEF_GOES_ON_SOUTH)
+ *                  16: VOXEL_RELIEF_FACE_TOP; 32: VOXEL_RELIEF_GOES_ON_FACE; 64: VOXEL_RELIEF_GOES_ON_SOUTH;
+ *                  253: VOXEL_RELIEF_STEPS, 254: VOXEL_RELIEF_DOOR_CARD,
+ *                  255: VOXEL_RELIEF_SHELF_MATERIAL;
+ *                  neither is a combination of flags)
  *   then, if the map's fixes fill its edges (VoxelRelief_EdgeFill), "EDGE",
  *   u16 stretches, u16 0; stretches x 18: u16 layout, u8 edge (1 west, 2
  *   east, 4 north, 8 south), u8 flags (2: `top` given; bits 4-7: metatile
@@ -35,12 +38,13 @@
  *   all of it), s16 top (pixels over the map's base: where the fill's top
  *   stands), u16 metatiles[4] (the map's own ids: a 2x2 block tiled out as
  *   the game's border block is, VoxelRelief_EdgeFillAt)
+ *   optional "DPTS", u16 count, u16 0; records are u16 layout, u8 x/y and
+ *   25 signed 16-bit independent depth offsets in pixels
  *   and last u32 the table's offset, "CUTS".
  *
- * A point's depth is its height in the world, its map's base and its own
- * ((u, h, v + h)), so the file does not carry it. The heights are decoded to
- * pixels at load: a drawn mountain can stand taller than a signed byte of
- * pixels.
+ * Unless overridden, a point's depth is its height in the world ((u, h,
+ * v + h)). Heights are decoded to pixels at load: a drawn mountain can
+ * stand taller than a signed byte of pixels.
  */
 #include <math.h>
 #include <stdlib.h>
@@ -73,6 +77,7 @@ typedef struct
     uint16_t layoutId, width, height, count;
     int16_t base;          /* pixels */
     bool drawn;            /* the relief is all of this map's terrain */
+    bool depthTransition;  /* upright back, blending to drawn depth at the front */
     uint8_t belt;          /* courses the border stands, as drawn (0: as ever) */
     uint8_t ease;          /* the south seam's ease, 8 px a unit (EaseAt) */
     uint8_t easeRows;      /* the last rows it is spread over */
@@ -80,6 +85,7 @@ typedef struct
     const uint8_t *cells;  /* into sBlob: x, y and the stored heights */
     uint8_t stride;        /* bytes a cell: CELL_BYTES, or WIDE_CELL_BYTES */
     int16_t *heights;      /* GRID per cell, pixels */
+    int16_t *depths;       /* alternate offsets, or NULL for heights */
     /* A drawn map's surface where it stands, for the sun to be stopped by:
      * its height (pixels) every lattice step of world X and Z, not of the
      * drawing's rows - a point of the drawing lies as far south as it is
@@ -137,7 +143,11 @@ static const uint8_t *sCutVariants, *sCutCells;
 static unsigned sCutVariantCount, sCutCellCount;
 static const uint8_t *sEdges;
 static unsigned sEdgeCount;
+/* Optional independent depth lattices: u16 layout, u8 x/y, 25 s16 pixels. */
+static const uint8_t *sDepthCells;
+static unsigned sDepthCellCount;
 #define EDGE_BYTES 18
+#define DEPTH_CELL_BYTES 54
 #define CUT_VARIANT_BYTES 36
 #define CUT_CELL_BYTES 14
 
@@ -212,6 +222,25 @@ bool VoxelRelief_Init(void)
                 sEdges = e + 8;
                 if ((long)(sEdges - sBlob) + (long)(EDGE_BYTES * sEdgeCount) > size - 8)
                     goto fail;
+                e = sEdges + EDGE_BYTES * sEdgeCount;
+            }
+            if ((long)(e - sBlob) + 4 <= size - 8 && memcmp(e, "DPTS", 4) == 0)
+            {
+                if ((long)(e - sBlob) + 8 > size - 8)
+                    goto fail;
+                sDepthCellCount = U16(e + 4);
+                sDepthCells = e + 8;
+                if ((long)(sDepthCells - sBlob) + (long)(DEPTH_CELL_BYTES * sDepthCellCount) > size - 8)
+                    goto fail;
+                for (unsigned k = 1; k < sDepthCellCount; ++k)
+                {
+                    const uint8_t *a = sDepthCells + DEPTH_CELL_BYTES * (k - 1u);
+                    const uint8_t *b = a + DEPTH_CELL_BYTES;
+                    unsigned ka = (U16(a) << 16) | ((unsigned)a[3] << 8) | a[2];
+                    unsigned kb = (U16(b) << 16) | ((unsigned)b[3] << 8) | b[2];
+                    if (ka >= kb)
+                        goto fail;
+                }
             }
         }
     }
@@ -231,6 +260,7 @@ bool VoxelRelief_Init(void)
         l->layoutId = (uint16_t)U16(row);
         l->base = (int16_t)U16(row + 12);
         l->width = (uint16_t)(U16(row + 4) & 0x03FF);
+        l->depthTransition = (U16(row + 4) & 0x8000) != 0;
         unsigned unit = (U16(row + 6) & 0x4000) ? 2 : 1;
         bool wide = (U16(row + 4) & 0x4000) != 0;
 
@@ -258,6 +288,47 @@ bool VoxelRelief_Init(void)
                 l->heights[k * GRID + g] = wide
                     ? (int16_t)U16(l->cells + k * WIDE_CELL_BYTES + 2 + 2 * g)
                     : (int16_t)((int8_t)l->cells[k * CELL_BYTES + 2 + g] * (int)unit);
+        if (l->depthTransition)
+        {
+            l->depths = malloc((size_t)(cells ? cells : 1) * GRID * sizeof(int16_t));
+            if (l->depths == NULL)
+                goto fail;
+            for (unsigned k = 0; k < cells; ++k)
+                for (unsigned g = 0; g < GRID; ++g)
+                {
+                    float rowY = l->cells[k * l->stride + 1] + (g / VOXEL_RELIEF_SIDE) / 4.0f;
+                    float t = fminf(1.0f, fmaxf(0.0f, rowY - ((float)l->height - 4.0f)));
+                    l->depths[k * GRID + g] = (int16_t)lroundf(l->heights[k * GRID + g] * t);
+                }
+        }
+    }
+    for (unsigned k = 0; k < sDepthCellCount; ++k)
+    {
+        const uint8_t *rec = sDepthCells + DEPTH_CELL_BYTES * k;
+        unsigned i = 0;
+        VoxelMapInstance inst = {0};
+        ReliefLayout *l;
+        int cell;
+
+        while (i < sLayoutCount && sLayouts[i].layoutId != U16(rec))
+            ++i;
+        if (i == sLayoutCount)
+            goto fail;
+        l = &sLayouts[i];
+        inst.layoutId = l->layoutId;
+        cell = Find(l, &inst, rec[2], rec[3]);
+        if (cell < 0)
+            goto fail;
+        if (l->depths == NULL)
+        {
+            size_t bytes = (size_t)(l->count ? l->count : 1) * GRID * sizeof(int16_t);
+            l->depths = malloc(bytes);
+            if (l->depths == NULL)
+                goto fail;
+            memcpy(l->depths, l->heights, bytes);
+        }
+        for (unsigned g = 0; g < GRID; ++g)
+            l->depths[(unsigned)cell * GRID + g] = (int16_t)U16(rec + 4u + 2u * g);
     }
     fclose(file);
     /* each map's commonest cliff wall (VoxelRelief_FaceTile): its cut cells
@@ -329,6 +400,7 @@ void VoxelRelief_Shutdown(void)
     {
         free(sLayouts[i].surface);
         free(sLayouts[i].heights);
+        free(sLayouts[i].depths);
     }
     memset(sFindMemo, 0, sizeof(sFindMemo));
     memset(sCutMemo, 0, sizeof(sCutMemo));
@@ -345,6 +417,8 @@ void VoxelRelief_Shutdown(void)
     sCutVariantCount = sCutCellCount = 0;
     sEdges = NULL;
     sEdgeCount = 0;
+    sDepthCells = NULL;
+    sDepthCellCount = 0;
 }
 
 bool VoxelRelief_EdgeFill(unsigned layoutId, unsigned edge, int along, unsigned index, VoxelEdgeFill *fill)
@@ -625,7 +699,9 @@ int VoxelRelief_Cut(const VoxelMapInstance *inst, int x, int y, float *foot, int
     *foot = (int16_t)U16(c + 6) / 16.0f;
     *ground = U16(c + 8) == 0xFFFFu ? -1 : (int)U16(c + 8);
     *wall = U16(c + 10) == 0xFFFFu ? -1 : (int)U16(c + 10);
-    *sides = (unsigned)c[12] | ((unsigned)c[13] << 8);
+    *sides = (unsigned)c[12] | (c[13] == 255 ? VOXEL_RELIEF_SHELF_MATERIAL
+                              : c[13] == 254 ? VOXEL_RELIEF_DOOR_CARD
+                              : c[13] == 253 ? VOXEL_RELIEF_STEPS : ((unsigned)c[13] << 8));
     return (int)U16(c + 4);
 }
 
@@ -841,7 +917,23 @@ const int16_t *VoxelRelief_Cell(const VoxelMapInstance *inst, int x, int y)
 
 const int16_t *VoxelRelief_Depth(const VoxelMapInstance *inst, int x, int y)
 {
-    return VoxelRelief_Cell(inst, x, y);
+    const ReliefLayout *l = LayoutOf(inst);
+    int k = Find(l, inst, x, y);
+    if (k < 0)
+        return NULL;
+    return (l->depths ? l->depths : l->heights) + (unsigned)k * GRID;
+}
+
+float VoxelRelief_DepthFactor(const VoxelMapInstance *inst, float worldY)
+{
+    const ReliefLayout *l = LayoutOf(inst);
+    /* These borders follow the half-depth slopes of their authored rock. */
+    if (l != NULL && (inst->layoutId == 129 || /* LAYOUT_RUSTURF_TUNNEL */
+                      inst->layoutId == 133))  /* LAYOUT_GRANITE_CAVE_B1F */
+        return 0.5f;
+    if (l == NULL || !l->depthTransition)
+        return 1.0f;
+    return fminf(1.0f, fmaxf(0.0f, worldY - inst->originY - ((float)l->height - 4.0f)));
 }
 
 /*
@@ -1021,7 +1113,7 @@ static void Point(const ReliefLayout *l, unsigned i, unsigned j, int *h, int *d)
     inst.layoutId = l->layoutId;
     k = Find(l, &inst, (int)x, (int)y);
     *h = k >= 0 ? l->heights[(unsigned)k * GRID + b * VOXEL_RELIEF_SIDE + a] : 0;
-    *d = l->base + *h;
+    *d = l->base + (k >= 0 && l->depths ? l->depths[(unsigned)k * GRID + b * VOXEL_RELIEF_SIDE + a] : *h);
 }
 
 /* Each column of the drawing, walked down its rows, runs south through the

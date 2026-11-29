@@ -55,7 +55,7 @@ void VoxelDirector_Step(VoxelDirector *d, const VoxelCamera *follow, VoxelCamera
         target.ground += d->trackGround;
         target.yaw += Clamp(s->yaw, -60, 60);
         target.distance *= Clamp(s->zoom, 0.50f, 1.20f);
-        target.pitch = Clamp(target.pitch + Clamp(s->pitch, -8, 8), 30, 55);
+        target.pitch = Clamp(target.pitch + Clamp(s->pitch, -24, 8), 18, 55);
         duration = s->move;
         hold = s->hold;
     }

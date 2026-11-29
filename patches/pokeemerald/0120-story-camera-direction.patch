@@ -1,0 +1,203 @@
+--- a/data/maps/AquaHideout_B2F/scripts.inc
++++ b/data/maps/AquaHideout_B2F/scripts.inc
+@@ -29,8 +29,11 @@
+     faceplayer
+     camera_pair LOCALID_PLAYER, LOCALID_AQUA_HIDEOUT_MATT
+     camera_height 8
+-    camera_orbit 72, 60, -4, 125
++    @ Matt holds the doorway; tighten as he challenges the player.
++    camera_orbit 72, 60, -8, 125
+     waitcamera
++    camera_focus LOCALID_AQUA_HIDEOUT_MATT, 90
++    camera_orbit 480, 50, -8, 125
+     camera_reveal MAP_AQUA_HIDEOUT_B2F, LOCALID_PLAYER, LOCALID_AQUA_HIDEOUT_MATT, 55, -4, -35
+ AquaHideout_CameraOriginalMatt:
+ #endif
+--- a/data/maps/EverGrandeCity_SidneysRoom/scripts.inc
++++ b/data/maps/EverGrandeCity_SidneysRoom/scripts.inc
+@@ -49,8 +49,11 @@
+ #ifdef PORT_BRIDGE
+     camera_pair LOCALID_PLAYER, 1
+     camera_height 8
+-    camera_orbit 72, 55, -4, 125
++    camera_orbit 72, 55, -8, 125
+     waitcamera
++    @ Sidney's challenge earns a short push, without another orbit.
++    camera_focus 1, 90
++    camera_orbit 480, 50, -8, 125
+     camera_reveal MAP_EVER_GRANDE_CITY_SIDNEYS_ROOM, LOCALID_PLAYER, 1, 55, -4, -35
+ #endif
+ 	playbgm MUS_ENCOUNTER_ELITE_FOUR, FALSE
+--- a/data/maps/EverGrandeCity_DrakesRoom/scripts.inc
++++ b/data/maps/EverGrandeCity_DrakesRoom/scripts.inc
+@@ -44,8 +44,10 @@
+ #ifdef PORT_BRIDGE
+     camera_pair LOCALID_PLAYER, 1
+     camera_height 8
+-    camera_orbit 72, 55, -4, 55
++    @ A held, lower two-shot gives Drake a different rhythm to Glacia.
++    camera_orbit 72, 55, -10, 55
+     waitcamera
++    camera_focus 1, 90
+     camera_reveal MAP_EVER_GRANDE_CITY_DRAKES_ROOM, LOCALID_PLAYER, 1, 55, -4, 35
+ #endif
+ 	playbgm MUS_ENCOUNTER_ELITE_FOUR, FALSE
+--- a/data/maps/EverGrandeCity_GlaciasRoom/scripts.inc
++++ b/data/maps/EverGrandeCity_GlaciasRoom/scripts.inc
+@@ -43,9 +43,11 @@
+ #ifdef PORT_BRIDGE
+     camera_pair LOCALID_PLAYER, 1
+     camera_height 8
+-    camera_orbit 72, 55, -4, 125
++    camera_orbit 72, 55, -10, 125
+     waitcamera
+-    camera_orbit 600, 50, -4, 125
++    camera_focus 1, 90
++    @ Straight push as Glacia invites the challenge.
++    camera_orbit 600, 50, -10, 125
+     camera_reveal MAP_EVER_GRANDE_CITY_GLACIAS_ROOM, LOCALID_PLAYER, 1, 55, -4, -35
+ #endif
+ 	playbgm MUS_ENCOUNTER_ELITE_FOUR, FALSE
+--- a/data/maps/MagmaHideout_4F/scripts.inc
++++ b/data/maps/MagmaHideout_4F/scripts.inc
+@@ -55,9 +55,11 @@
+ #ifdef PORT_BRIDGE
+     camera_pair LOCALID_PLAYER, LOCALID_MAGMA_HIDEOUT_4F_MAXIE
+     camera_height 8
+-    camera_orbit 72, 60, -4, 125
++    camera_orbit 72, 60, -12, 125
+     waitcamera
+-    camera_orbit 480, 50, -4, 125
++    camera_focus LOCALID_MAGMA_HIDEOUT_4F_MAXIE, 90
++    @ His failed plan turns into a direct confrontation.
++    camera_orbit 480, 50, -12, 125
+     camera_reveal MAP_MAGMA_HIDEOUT_4F, LOCALID_PLAYER, LOCALID_MAGMA_HIDEOUT_4F_MAXIE, 55, -4, -35
+ #endif
+ 	msgbox MagmaHideout_4F_Text_MaxieOhItWasYou, MSGBOX_DEFAULT
+--- a/data/maps/SeafloorCavern_Room9/scripts.inc
++++ b/data/maps/SeafloorCavern_Room9/scripts.inc
+@@ -28,9 +28,10 @@
+ #ifdef PORT_BRIDGE
+     camera_pair LOCALID_PLAYER, LOCALID_SEAFLOOR_CAVERN_ARCHIE
+     camera_height 8
+-    camera_orbit 72, 60, -4, 125
++    camera_orbit 72, 60, -10, 125
+     waitcamera
+-    camera_orbit 480, 50, -4, 125
++    camera_focus LOCALID_SEAFLOOR_CAVERN_ARCHIE, 90
++    camera_orbit 480, 50, -10, 125
+     camera_reveal MAP_SEAFLOOR_CAVERN_ROOM9, LOCALID_PLAYER, LOCALID_SEAFLOOR_CAVERN_ARCHIE, 55, -4, -35
+     setvar VAR_0x8004, LOCALID_SEAFLOOR_CAVERN_ARCHIE
+     setvar VAR_0x8005, LOCALID_SEAFLOOR_CAVERN_MAXIE
+--- a/data/maps/SkyPillar_Outside/scripts.inc
++++ b/data/maps/SkyPillar_Outside/scripts.inc
+@@ -39,8 +39,11 @@
+ #ifdef PORT_BRIDGE
+     camera_pair LOCALID_PLAYER, LOCALID_SKY_PILLAR_WALLACE
+     camera_height 8
+-    camera_orbit 72, 60, -4, 125
++    camera_orbit 72, 60, -10, 125
+     waitcamera
++    camera_focus LOCALID_SKY_PILLAR_WALLACE, 90
++    @ A small push gives urgency to the opened door, before the quake.
++    camera_orbit 480, 55, -10, 125
+ #endif
+ 	msgbox SkyPillar_Outside_Text_OpenedDoorToSkyPillar, MSGBOX_DEFAULT
+ 	closemessage
+--- a/data/maps/DewfordTown_Gym/scripts.inc
++++ b/data/maps/DewfordTown_Gym/scripts.inc
+@@ -144,8 +144,9 @@
+     camera_offset 0, -6
+     camera_orbit 72, 55, -4, 55
+     waitcamera
+-    @ A long, subtle move plays under the original challenge text.
+-    camera_orbit 1320, 55, -4, 70
++    @ Hold the side, then push as Brawly accepts the challenge.
++    camera_focus 1, 90
++    camera_orbit 600, 50, -8, 55
+     camera_reveal MAP_DEWFORD_TOWN_GYM, LOCALID_PLAYER, 1, 55, -4, -35
+ DewfordTown_Gym_CameraOriginalBrawly:
+ #endif
+--- a/data/maps/MauvilleCity_Gym/scripts.inc
++++ b/data/maps/MauvilleCity_Gym/scripts.inc
+@@ -84,8 +84,9 @@
+     camera_offset 0, -6
+     camera_orbit 72, 55, -4, 55
+     waitcamera
+-    @ A long, subtle move plays under the original challenge text.
+-    camera_orbit 1320, 55, -4, 70
++    @ Wattson's challenge gets a brisk push instead of another slow arc.
++    camera_focus 1, 90
++    camera_orbit 480, 50, -8, 55
+     camera_reveal MAP_MAUVILLE_CITY_GYM, LOCALID_PLAYER, 1, 55, -4, 35
+ MauvilleCity_Gym_CameraOriginalWattson:
+ #endif
+--- a/data/maps/LilycoveCity/scripts.inc
++++ b/data/maps/LilycoveCity/scripts.inc
+@@ -234,7 +234,9 @@
+     camera_height -4
+     camera_orbit 72, 55, -4, 55
+     waitcamera
+-    camera_orbit 1320, 50, -4, 55
++    @ Keep the rival on their side of the frame and push into the challenge.
++    camera_focus 17, 120
++    camera_orbit 600, 50, -8, 55
+ #endif
+ 	checkplayergender
+ 	goto_if_eq VAR_RESULT, MALE, LilycoveCity_EventScript_May
+--- a/data/maps/LavaridgeTown/scripts.inc
++++ b/data/maps/LavaridgeTown/scripts.inc
+@@ -57,8 +57,10 @@
+     copyvar VAR_TEMP_6, VAR_0x8008
+     camera_pair LOCALID_PLAYER, LOCALID_LAVARIDGE_RIVAL
+     camera_height 8
+-    camera_orbit 72, 55, -4, 125
++    camera_orbit 72, 55, -8, 125
+     waitcamera
++    @ Hold the gift exchange; the rival owns this line.
++    camera_focus LOCALID_LAVARIDGE_RIVAL, 90
+     copyvar VAR_0x8008, VAR_TEMP_6
+ #endif
+ 	checkplayergender
+--- a/data/maps/MtPyre_Summit/scripts.inc
++++ b/data/maps/MtPyre_Summit/scripts.inc
+@@ -68,8 +68,10 @@
+ #ifdef PORT_BRIDGE
+     camera_pair LOCALID_PLAYER, LOCALID_MT_PYRE_SUMMIT_OLD_LADY
+     camera_height 8
+-    camera_orbit 72, 55, -4, 125
++    camera_orbit 72, 55, -8, 125
+     waitcamera
++    @ The elder's explanation follows the villains' exit: let it settle.
++    camera_focus LOCALID_MT_PYRE_SUMMIT_OLD_LADY, 120
+ #endif
+ 	msgbox MtPyre_Summit_Text_BothOrbsTakenMagmaLeftThis, MSGBOX_DEFAULT
+ 	giveitem ITEM_MAGMA_EMBLEM
+--- a/data/maps/SootopolisCity/scripts.inc
++++ b/data/maps/SootopolisCity/scripts.inc
+@@ -907,9 +907,10 @@
+ #ifdef PORT_BRIDGE
+     camera_pair LOCALID_PLAYER, LOCALID_SOOTOPOLIS_STEVEN
+     camera_height 8
+-    camera_orbit 72, 60, -4, 125
++    camera_orbit 72, 60, -8, 125
+     waitcamera
+-    camera_orbit 600, 55, -4, 125
++    camera_focus LOCALID_SOOTOPOLIS_STEVEN, 120
++    camera_orbit 600, 55, -8, 125
+ #endif
+ 	msgbox SootopolisCity_Text_InvolvedWithCrisisComeWithMe, MSGBOX_DEFAULT
+ 	closemessage
+--- a/data/maps/SootopolisCity_Gym_1F/scripts.inc
++++ b/data/maps/SootopolisCity_Gym_1F/scripts.inc
+@@ -89,7 +89,9 @@
+     camera_offset 0, -6
+     camera_orbit 72, 55, -4, 55
+     waitcamera
+-    camera_orbit 1320, 55, -4, 70
++    @ Hold a composed challenge instead of repeating the gym drift.
++    camera_focus 1, 120
++    camera_orbit 600, 50, -8, 55
+     camera_reveal MAP_SOOTOPOLIS_CITY_GYM_1F, LOCALID_PLAYER, 1, 55, -4, 35
+ SootopolisGym_CameraOriginalJuan:
+ #endif

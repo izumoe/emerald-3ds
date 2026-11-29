@@ -1,0 +1,113 @@
+--- a/data/maps/PetalburgWoods/scripts.inc
++++ b/data/maps/PetalburgWoods/scripts.inc
+@@ -1,4 +1,8 @@
+ PetalburgWoods_MapScripts::
++#ifdef PORT_BRIDGE
++    map_script MAP_SCRIPT_ON_TRANSITION, PetalburgWoods_CameraTransition
++    map_script MAP_SCRIPT_ON_FRAME_TABLE, PetalburgWoods_CameraFrame
++#endif
+ 	.byte 0
+ 
+ PetalburgWoods_EventScript_DevonResearcherLeft::
+@@ -570,3 +574,43 @@
+ 	.string "If a POKéMON runs out of PP, it must be\n"
+ 	.string "taken to a POKéMON CENTER.$"
+ 
++
++#ifdef PORT_BRIDGE
++@ Port reservation: FLAG_UNUSED_0x025 records the southern forest introduction.
++PetalburgWoods_CameraTransition:
++    setvar VAR_TEMP_7, 0
++    call_if_unset FLAG_RECOVERED_DEVON_GOODS, PetalburgWoods_CameraArm
++    end
++PetalburgWoods_CameraArm:
++    goto_if_set FLAG_UNUSED_0x025, PetalburgWoods_CameraArmDone
++    getplayerxy VAR_TEMP_0, VAR_TEMP_1
++    goto_if_gt VAR_TEMP_0, 20, PetalburgWoods_CameraArmDone
++    goto_if_lt VAR_TEMP_1, 36, PetalburgWoods_CameraArmDone
++    setvar VAR_TEMP_7, 1
++PetalburgWoods_CameraArmDone:
++    return
++PetalburgWoods_CameraFrame:
++    map_script_2 VAR_TEMP_7, 1, PetalburgWoods_CameraArrival
++    .short 0
++PetalburgWoods_CameraArrival::
++    lockall
++    setvar VAR_TEMP_7, 0
++    setflag FLAG_UNUSED_0x025
++    delay 60
++    camera_scene
++    @ A restrained look through the paths before returning to the entrance.
++    camera_anchor 16, 30
++    camera_height 16
++    camera_view 1, 90, 45, 0
++    waitcamera
++    camera_anchor 16, 28
++    camera_height 16
++    camera_view 180, 110, 45, 0
++    waitcamera
++    camera_hold 60
++    camera_return 120
++    waitcamera
++    camera_end
++    releaseall
++    end
++#endif
+--- a/data/maps/MtPyre_Exterior/scripts.inc
++++ b/data/maps/MtPyre_Exterior/scripts.inc
+@@ -1,8 +1,15 @@
+ MtPyre_Exterior_MapScripts::
+ 	map_script MAP_SCRIPT_ON_TRANSITION, MtPyre_Exterior_OnTransition
++#ifdef PORT_BRIDGE
++	map_script MAP_SCRIPT_ON_FRAME_TABLE, MtPyre_Exterior_CameraFrame
++#endif
+ 	.byte 0
+ 
+ MtPyre_Exterior_OnTransition:
++#ifdef PORT_BRIDGE
++    setvar VAR_TEMP_7, 0
++    call_if_unset FLAG_RECEIVED_RED_OR_BLUE_ORB, MtPyre_Exterior_CameraArm
++#endif
+ 	call MtPyre_Exterior_EventScript_CheckEnterFromSummit
+ 	end
+ 
+@@ -25,3 +32,39 @@
+ 	doweather
+ 	end
+ 
++
++#ifdef PORT_BRIDGE
++@ Port reservation: FLAG_UNUSED_0x026 records the lower exterior introduction.
++MtPyre_Exterior_CameraArm:
++    goto_if_set FLAG_UNUSED_0x026, MtPyre_Exterior_CameraArmDone
++    getplayerxy VAR_TEMP_0, VAR_TEMP_1
++    goto_if_gt VAR_TEMP_0, 12, MtPyre_Exterior_CameraArmDone
++    goto_if_lt VAR_TEMP_1, 39, MtPyre_Exterior_CameraArmDone
++    setvar VAR_TEMP_7, 1
++MtPyre_Exterior_CameraArmDone:
++    return
++MtPyre_Exterior_CameraFrame:
++    map_script_2 VAR_TEMP_7, 1, MtPyre_Exterior_CameraArrival
++    .short 0
++MtPyre_Exterior_CameraArrival::
++    lockall
++    setvar VAR_TEMP_7, 0
++    setflag FLAG_UNUSED_0x026
++    delay 60
++    camera_scene
++    @ Look up the mountainside without previewing the summit encounter.
++    camera_anchor 10, 38
++    camera_height 16
++    camera_view 1, 70, 45, 0
++    waitcamera
++    camera_anchor 12, 33
++    camera_height 16
++    camera_view 180, 100, 45, 0
++    waitcamera
++    camera_hold 60
++    camera_return 120
++    waitcamera
++    camera_end
++    releaseall
++    end
++#endif

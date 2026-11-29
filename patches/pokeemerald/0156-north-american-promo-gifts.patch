@@ -1,0 +1,69 @@
+--- a/data/scripts/cable_club.inc
++++ b/data/scripts/cable_club.inc
+@@ -7,6 +7,8 @@
+ 	goto_if_set FLAG_PORT_PENDING_AURORA, CableClub_EventScript_ShowMysteryGiftMan
+ 	goto_if_set FLAG_PORT_PENDING_MYSTIC, CableClub_EventScript_ShowMysteryGiftMan
+ 	goto_if_set FLAG_PORT_PENDING_EON, CableClub_EventScript_ShowMysteryGiftMan
++	specialvar VAR_RESULT, Port_HasPromoGift
++	goto_if_eq VAR_RESULT, TRUE, CableClub_EventScript_ShowMysteryGiftMan
+ #endif
+ 	specialvar VAR_RESULT, ShouldDistributeEonTicket
+ 	goto_if_eq VAR_RESULT, TRUE, CableClub_EventScript_ShowMysteryGiftMan
+@@ -28,6 +30,8 @@
+ 	goto_if_set FLAG_PORT_PENDING_AURORA, PortMysteryGift_EventScript_Aurora
+ 	goto_if_set FLAG_PORT_PENDING_MYSTIC, PortMysteryGift_EventScript_Mystic
+ 	goto_if_set FLAG_PORT_PENDING_EON, PortMysteryGift_EventScript_Eon
++	specialvar VAR_RESULT, Port_HasPromoGift
++	goto_if_eq VAR_RESULT, TRUE, PortMysteryGift_EventScript_Promo
+ #endif
+ 	specialvar VAR_RESULT, ShouldDistributeEonTicket
+ 	goto_if_eq VAR_RESULT, TRUE, CableClub_EventScript_DistributeEonTicket
+@@ -1611,6 +1615,22 @@
+ 	clearflag FLAG_PORT_PENDING_EON
+ 	goto PortMysteryGift_EventScript_AlreadyReceived
+ 
++PortMysteryGift_EventScript_Promo::
++	lock
++	faceplayer
++	specialvar VAR_RESULT, Port_DeliverPromoGift
++	goto_if_eq VAR_RESULT, FALSE, PortMysteryGift_EventScript_PartyFull
++	playfanfare MUS_OBTAIN_ITEM
++	waitfanfare
++	msgbox PortMysteryGift_Text_Promo, MSGBOX_DEFAULT
++	release
++	end
++
++PortMysteryGift_EventScript_PartyFull::
++	msgbox PortMysteryGift_Text_PartyFull, MSGBOX_DEFAULT
++	release
++	end
++
+ PortMysteryGift_EventScript_AlreadyReceived::
+ 	msgbox PortMysteryGift_Text_AlreadyReceived, MSGBOX_DEFAULT
+ 	release
+@@ -1627,6 +1647,14 @@
+ 	.string "a POKéMON CENTER.\p"
+ 	.string "Save your game to keep it ready.$"
+ 
++PortMysteryGift_Text_Promo:
++	.string "A special POKéMON was delivered!\p"
++	.string "Remember to save your game.$"
++
++PortMysteryGift_Text_PartyFull:
++	.string "Please make room in your party,\n"
++	.string "then come back for your gift.$"
++
+ PortMysteryGift_Text_Aurora:
+ 	.string "You received the AURORATICKET!\p"
+ 	.string "Take it to the LILYCOVE port.\p"
+--- a/data/specials.inc
++++ b/data/specials.inc
+@@ -579,3 +579,8 @@
+     def_special Port_CameraRoll
+     def_special Port_CameraDolly
+ #endif
++
++#ifdef PORT_BRIDGE
++    def_special Port_HasPromoGift
++    def_special Port_DeliverPromoGift
++#endif

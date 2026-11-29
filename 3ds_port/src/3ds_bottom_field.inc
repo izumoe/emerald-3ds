@@ -23,6 +23,17 @@
 #define ZOOM_H 24
 #define ZOOM_X (MAP_ORIGIN_X + MAP_PIC_W - 4 - ZOOM_W)
 #define ZOOM_Y (MAP_ORIGIN_Y + MAP_PIC_H - 4 - ZOOM_H)
+/* Fly appears only for a picked, visited destination. Berry notes live in a
+ * small map-tools menu rather than taking up the map's main controls. */
+#define MAP_TOOLS_X (MAP_ORIGIN_X + 4)
+#define MAP_TOOLS_W 30
+#define MAP_FLY_X (MAP_TOOLS_X + MAP_TOOLS_W + 4)
+#define MAP_FLY_Y ZOOM_Y
+#define MAP_FLY_W 52
+#define MAP_FLY_H ZOOM_H
+#define MAP_BERRY_X MAP_TOOLS_X
+#define MAP_BERRY_Y (MAP_FLY_Y - 29)
+#define MAP_BERRY_W 90
 /* Zoomed in, the picked place's panel at the picture's top, on the side
  * away from the place: a town's layout, or a route's landmarks. */
 #define PANEL_Y (MAP_ORIGIN_Y + 4)
@@ -391,6 +402,12 @@ static void DrawZoomButton(const ViewState *s)
 
 /* Whether a rectangle of the screen meets what is drawn over the map and is
  * not in its cache: the zoom button, the place panel. */
+static bool8 MapCanDirectFly(const ViewState *s)
+{
+    return s->flyDirect && !s->mapFly && s->pickMapsec != MAPSEC_NONE
+        && (s->pickType == MAPSECTYPE_CITY_CANFLY || s->pickType == MAPSECTYPE_BATTLE_FRONTIER);
+}
+
 static bool8 MapOverlayMeets(const ViewState *s, int x0, int y0, int x1, int y1)
 {
     int px, pw, ph, b[4];
@@ -398,6 +415,24 @@ static bool8 MapOverlayMeets(const ViewState *s, int x0, int y0, int x1, int y1)
     PlateBounds(ZOOM_X, ZOOM_Y, ZOOM_W, ZOOM_H, &b[0], &b[1], &b[2], &b[3]);
     if (RectsMeet(x0, y0, x1, y1, b[0], b[1], b[2], b[3]))
         return TRUE;
+    if (MapCanDirectFly(s))
+    {
+        PlateBounds(MAP_FLY_X, MAP_FLY_Y, MAP_FLY_W, MAP_FLY_H, &b[0], &b[1], &b[2], &b[3]);
+        if (RectsMeet(x0, y0, x1, y1, b[0], b[1], b[2], b[3]))
+            return TRUE;
+    }
+    if (s->berryAvailable && !s->mapFly)
+    {
+        PlateBounds(MAP_TOOLS_X, MAP_FLY_Y, MAP_TOOLS_W, MAP_FLY_H, &b[0], &b[1], &b[2], &b[3]);
+        if (RectsMeet(x0, y0, x1, y1, b[0], b[1], b[2], b[3]))
+            return TRUE;
+        if (s->mapTools)
+        {
+            PlateBounds(MAP_BERRY_X, MAP_BERRY_Y, MAP_BERRY_W, MAP_FLY_H, &b[0], &b[1], &b[2], &b[3]);
+            if (RectsMeet(x0, y0, x1, y1, b[0], b[1], b[2], b[3]))
+                return TRUE;
+        }
+    }
     if (!MapPanelWidth(s))
         return FALSE;
     MapPanelRect(s, &px, &pw, &ph);
@@ -488,8 +523,8 @@ static void DrawEncounters(const ViewState *s)
         CTR_TEXT("GOOD ROD", "CAÑA BUENA", "SUPER CANNE", "AMO BUONO", "VARA BOA", "PROFIANGEL", "いいつりざお"),
         CTR_TEXT("SUPER ROD", "SUPERCAÑA", "MÉGA CANNE", "SUPERAMO", "SUPER VARA", "SUPERANGEL", "すごいつりざお"),
     };
-    static const char *const none = CTR_TEXT("NO ENCOUNTER TABLE", "SIN TABLA DE ENCUENTROS", "AUCUNE TABLE ICI",
-                                             "NESSUNA TABELLA", "SEM TABELA DE ENCONTROS", "KEINE BEGEGNUNGEN", "でてくる ポケモンは いない");
+    static const char *const none = CTR_TEXT("NO ENCOUNTERS", "SIN ENCUENTROS", "AUCUNE RENCONTRE",
+                                             "NESSUN INCONTRO", "SEM ENCONTROS", "KEINE BEGEGNUNGEN", "であいは ありません");
     static const char *const level = CTR_TEXT("LV", "NV", "N", "LV", "NV", "LV", "Lv");
     char text[24];
     int oy, saved[4];
@@ -523,8 +558,10 @@ static void DrawEncounters(const ViewState *s)
                 DrawSprite(tiles, 4, 4, ENC_X + 6, y - 6, sRes.monIconPal[pal].c);
             ClipPop(saved);
         }
-        StyledStr(FitFont(&sSmall, EncName(row), ENC_COL_LEVEL - ENC_COL_NAME - 4), EncName(row), ENC_COL_NAME,
+        StyledStr(FitFont(&sSmall, EncName(row), ENC_COL_LEVEL - ENC_COL_NAME - 14), EncName(row), ENC_COL_NAME,
                   TextY(y, ENC_ROW_H, &sSmall), row->seen ? STYLE_INK : STYLE_GRAY);
+        if (row->caught && CtrPokedex_CaughtBallGfx())
+            DrawSprite(CtrPokedex_CaughtBallGfx(), 1, 2, ENC_COL_LEVEL - 12, y + 3, CaughtBallPal());
         if (row->minLevel == row->maxLevel)
             snprintf(text, sizeof(text), "%s%u", level, (unsigned)row->minLevel);
         else
@@ -533,6 +570,114 @@ static void DrawEncounters(const ViewState *s)
         snprintf(text, sizeof(text), "%u%%", (unsigned)row->percent);
         StyledRight(&sSmall, Ascii(text), ENC_COL_PERCENT, TextY(y, ENC_ROW_H, &sSmall), STYLE_GREEN);
     }
+}
+
+static void DrawMapFlyButton(const ViewState *s)
+{
+    bool8 pressed = s->pressed == HIT_MAP_FLY_OPEN;
+    int oy = Plate(MAP_FLY_X, MAP_FLY_Y, MAP_FLY_W, MAP_FLY_H, pressed ? sEmerald : sFieldBlue,
+                   pressed ? PLATE_STATE_PRESSED : PLATE_STATE_NORMAL);
+    TextIn(gMoveNames[MOVE_FLY], MAP_FLY_X, oy, MAP_FLY_W, MAP_FLY_H, &sNormal, 'c', STYLE_WHITE, 4);
+    AddHit(MAP_FLY_X - 2, MAP_FLY_Y - 2, MAP_FLY_W + 4, MAP_FLY_H + 4, HIT_MAP_FLY_OPEN);
+}
+
+static void DrawMapTools(const ViewState *s)
+{
+    bool8 pressed = s->pressed == HIT_MAP_TOOLS;
+    int oy = Plate(MAP_TOOLS_X, MAP_FLY_Y, MAP_TOOLS_W, MAP_FLY_H, s->mapTools || pressed ? sEmerald : sLight,
+                   pressed ? PLATE_STATE_PRESSED : PLATE_STATE_NORMAL);
+    TextIn(Ascii("..."), MAP_TOOLS_X, oy, MAP_TOOLS_W, MAP_FLY_H, &sNormal, 'c',
+           s->mapTools ? STYLE_WHITE : STYLE_INK, 4);
+    AddHit(MAP_TOOLS_X - 2, MAP_FLY_Y - 2, MAP_TOOLS_W + 4, MAP_FLY_H + 4, HIT_MAP_TOOLS);
+    if (s->mapTools)
+    {
+        const u8 *label = Ascii(CTR_TEXT("BERRY NOTES", "NOTAS BAYAS", "NOTES BAIES", "NOTE BACCHE", "NOTAS FRUTAS", "BEEREN", "きのみ メモ"));
+        pressed = s->pressed == HIT_MAP_BERRY_OPEN;
+        oy = Plate(MAP_BERRY_X, MAP_BERRY_Y, MAP_BERRY_W, MAP_FLY_H, pressed ? sEmerald : sLight,
+                   pressed ? PLATE_STATE_PRESSED : PLATE_STATE_NORMAL);
+        TextIn(label, MAP_BERRY_X, oy, MAP_BERRY_W, MAP_FLY_H, FitFont(&sSmall, label, MAP_BERRY_W - 8), 'c', STYLE_INK, 4);
+        AddHit(MAP_BERRY_X - 2, MAP_BERRY_Y - 2, MAP_BERRY_W + 4, MAP_FLY_H + 4, HIT_MAP_BERRY_OPEN);
+    }
+}
+
+static void DrawBerryNotes(const ViewState *s)
+{
+    const u8 *title = Ascii(CTR_TEXT("BERRY NOTES", "NOTAS BAYAS", "NOTES BAIES", "NOTE BACCHE", "NOTAS FRUTAS", "BEEREN-NOTIZEN", "きのみ メモ"));
+    const u8 *back = Ascii(CTR_TEXT("BACK", "VOLVER", "RETOUR", "INDIETRO", "VOLTAR", "ZURÜCK", "もどる"));
+    const u8 *next = Ascii(CTR_TEXT("NEXT", "SIG.", "SUITE", "AVANTI", "PRÓX.", "WEITER", "つぎ"));
+    char text[16];
+    int oy = Plate(ENC_X, ENC_Y, ENC_W, ENC_H, sCreamPlate, PLATE_STATE_NORMAL);
+
+    (void)oy;
+    oy = Plate(ENC_X + 4, ENC_Y + 4, ENC_W - 8, 20, sEmerald, PLATE_STATE_NORMAL);
+    TextIn(title, ENC_X + 9, oy, 125, 20, FitFont(&sSmall, title, 119), 'l', STYLE_WHITE, 2);
+    snprintf(text, sizeof(text), "%u/%u", s->berryPage + 1u, s->berryPages);
+    TextIn(Ascii(text), ENC_X + 126, oy, 36, 20, &sSmall, 'c', STYLE_WHITE, 2);
+    TextIn(next, ENC_X + 164, oy, 42, 20, FitFont(&sSmall, next, 38), 'c', STYLE_WHITE, 2);
+    TextIn(back, ENC_X + 207, oy, 41, 20, FitFont(&sSmall, back, 37), 'c', STYLE_WHITE, 2);
+    AddHit(ENC_X + 164, ENC_Y + 4, 42, 20, HIT_MAP_BERRY_NEXT);
+    AddHit(ENC_X + 207, ENC_Y + 4, 41, 20, HIT_MAP_BERRY_CLOSE);
+    for (int i = 0; i < s->berryCount; ++i)
+    {
+        const BerryNote *note = &s->berries[i];
+        u8 name[32], berry[16];
+        int y = ENC_Y + 27 + i * 22;
+        if (i & 1)
+            FillRgb(ENC_X + 4, y, ENC_W - 8, 22, sOddRow);
+        GetMapName(name, note->mapsec, 0);
+        GetBerryNameByBerryType(note->berry, berry);
+        StyledStr(FitFont(&sSmall, name, 105), name, ENC_X + 9, y + 1, STYLE_INK);
+        StyledStr(FitFont(&sSmall, berry, 80), berry, ENC_X + 115, y + 1, STYLE_INK);
+        snprintf(text, sizeof(text), "x%u", note->count);
+        StyledRight(&sSmall, Ascii(text), ENC_X + ENC_W - 9, y + 1, STYLE_INK);
+        StyledStr(&sSmall, Ascii(note->ready
+                  ? CTR_TEXT("READY", "LISTA", "MÛRE", "PRONTA", "PRONTA", "REIF", "しゅうかく")
+                  : CTR_TEXT("GROWING", "CRECIENDO", "POUSSE", "CRESCE", "CRESCENDO", "WÄCHST", "せいちょうちゅう")),
+                  ENC_X + 115, y + 11, note->ready ? STYLE_GREEN : STYLE_GRAY);
+    }
+    if (!s->berryCount)
+    {
+        const u8 *empty = Ascii(CTR_TEXT("NO BERRIES TO CHECK", "SIN BAYAS", "AUCUNE BAIE", "NESSUNA BACCA", "SEM FRUTAS", "KEINE BEEREN", "きのみは ありません"));
+        TextIn(empty, ENC_X + 5, ENC_Y + 42, ENC_W - 10, 60, FitFont(&sSmall, empty, ENC_W - 20), 'c', STYLE_GRAY, 4);
+    }
+    if (s->daycare != DAYCARE_NO_MONS || s->eggStage)
+    {
+        u8 status[128];
+        status[0] = EOS;
+        if (s->daycare != DAYCARE_NO_MONS)
+            StringCopy(status, Ascii(s->daycare == DAYCARE_EGG_WAITING
+                ? CTR_TEXT("DAY CARE: EGG WAITING", "GUARDERÍA: HUEVO", "PENSION: OEUF", "PENSIONE: UOVO", "CRECHE: OVO", "PENSION: EI", "そだてや: タマゴ")
+                : CTR_TEXT("DAY CARE: POKEMON", "GUARDERÍA: POKÉMON", "PENSION: POKÉMON", "PENSIONE: POKÉMON", "CRECHE: POKÉMON", "PENSION: POKÉMON", "そだてや: あずかりちゅう")));
+        if (s->eggStage)
+        {
+            if (status[0] != EOS) StringAppend(status, Ascii(" / "));
+            StringAppend(status, Ascii(s->eggStage == 1 ? "EGG: VERY CLOSE" : s->eggStage == 2 ? "EGG: SOON"
+                                      : s->eggStage == 3 ? "EGG: MOVING" : "EGG: A WHILE"));
+        }
+        TextIn(status, ENC_X + 6, ENC_Y + ENC_H - 19, ENC_W - 12, 15,
+               FitFont(&sSmall, status, ENC_W - 18), 'c', STYLE_GREEN, 2);
+    }
+}
+
+static void DrawFlyConfirm(const ViewState *s)
+{
+    u8 name[32];
+    const int x = MAP_ORIGIN_X + 20, y = MAP_ORIGIN_Y + 36, w = MAP_PIC_W - 40;
+    int oy = Plate(x, y, w, 88, sCreamPlate, PLATE_STATE_NORMAL);
+
+    GetMapName(name, s->pickMapsec, 0);
+    TextIn(Ascii(CTR_TEXT("FLY TO", "VOLAR A", "VOLER VERS", "VOLA A", "VOAR PARA", "FLIEGEN NACH", "そらをとぶ")),
+           x, oy + 5, w, 16, &sSmall, 'c', STYLE_GRAY, 4);
+    TextIn(name, x, oy + 20, w, 20, FitFont(&sNormal, name, w - 12), 'c', STYLE_INK, 4);
+    AddHit(MAP_ORIGIN_X, MAP_ORIGIN_Y, MAP_PIC_W, MAP_PIC_H, HIT_MAP_PANEL);
+    oy = Plate(x + 10, y + 51, 87, 26, s->pressed == HIT_MAP_FLY_YES ? sFieldBlue : sEmerald,
+               s->pressed == HIT_MAP_FLY_YES ? PLATE_STATE_PRESSED : PLATE_STATE_NORMAL);
+    TextIn(gText_Yes, x + 10, oy, 87, 26, &sNormal, 'c', STYLE_WHITE, 4);
+    AddHit(x + 10, y + 49, 87, 30, HIT_MAP_FLY_YES);
+    oy = Plate(x + w - 97, y + 51, 87, 26, sCancelGrey,
+               s->pressed == HIT_MAP_FLY_NO ? PLATE_STATE_PRESSED : PLATE_STATE_NORMAL);
+    TextIn(gText_No, x + w - 97, oy, 87, 26, &sNormal, 'c', STYLE_WHITE, 4);
+    AddHit(x + w - 97, y + 49, 87, 30, HIT_MAP_FLY_NO);
 }
 
 /* Over the map's top, until tapped: the saved clock could not be restored
@@ -557,7 +702,9 @@ static void DrawClockNotice(const ViewState *s)
 
 static void DrawRegionMap(const ViewState *s)
 {
-    if (s->encView)
+    if (s->berryView)
+        DrawBerryNotes(s);
+    else if (s->encView)
     {
         DrawEncounters(s);
         if (s->encPages > 1)
@@ -571,12 +718,18 @@ static void DrawRegionMap(const ViewState *s)
         AddHit(MAP_ORIGIN_X, MAP_ORIGIN_Y, MAP_PIC_W, MAP_PIC_H, HIT_MAP);
         DrawMapPanel(s);
         DrawZoomButton(s);
+        if (MapCanDirectFly(s))
+            DrawMapFlyButton(s);
+        if (s->berryAvailable && !s->mapFly)
+            DrawMapTools(s);
     }
     if (s->clockNotice)
     {
         DrawClockNotice(s);
         AddHit(NOTICE_X, NOTICE_Y, NOTICE_W, NOTICE_H, HIT_CLOCK_NOTICE);
     }
+    if (s->flyConfirm)
+        DrawFlyConfirm(s);
 }
 
 /*

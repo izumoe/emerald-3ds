@@ -42,6 +42,8 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import voxel_fortree  # noqa: E402
+import voxel_weather_institute  # noqa: E402
+import voxel_interior_meshes  # noqa: E402
 
 from voxel_building import (Band, ProjCanopy, ProjDome, ProjHull, ProjLathe, ProjSection, BakedLathe, VoxelLathe, Card, Grown, PlanHip, PlanPrism, PlanPyramid, PlatePrism, SectionPrism, Cylinder, Frustum, HeightSolid, HipRoof, Mound, PlainWall, Prism, Proj,
                             Strip, Tile, Vault, Volume, Walls, clip, own_bands, _unit, strip_face,
@@ -1186,8 +1188,35 @@ class FlatSlab:
             PlainWall(n + ".edge", a, b, y0, y1, self.edge).emit(mesh)
 
 
+class OceanicMuseumSteps:
+    """The two treads in the original Slateport museum entrance drawing."""
+
+    def emit(self, mesh):
+        def point(x, y, z):
+            return (x, y, z, min(63.99, max(32.01, x)),
+                    min(87.99, max(76.01, z - y)))
+
+        def face(points, normal, shade, tag):
+            q = [point(*p) for p in points]
+            for tri in ((q[0], q[1], q[2]), (q[0], q[2], q[3])):
+                PlanPrism._tri(mesh, tri, normal, shade, tag)
+
+        for back, front, top, lower in ((80, 84, 4, 2), (84, 88, 2, 0)):
+            face(((32, top, back), (64, top, back),
+                  (64, top, front), (32, top, front)),
+                 (0, 1, 0), SHADE_ART, 'oceanic.steps.tread~proj')
+            face(((32, lower, front), (64, lower, front),
+                  (64, top, front), (32, top, front)),
+                 (0, 0, 1), SHADE_ART, 'oceanic.steps.riser~proj')
+            for x, normal, shade in ((32, (-1, 0, 0), SHADE_WEST),
+                                     (64, (1, 0, 0), SHADE_EAST)):
+                face(((x, 0, back), (x, 0, front),
+                      (x, top, front), (x, top, back)),
+                     normal, shade, 'oceanic.steps.side~behind~proj')
+
+
 def contest_hall():
-    """Slateport's Contest Hall (96 x 96, cells 28..33 x 22..27).
+    """Slateport's Oceanic Museum in Emerald (96 x 96, cells 28..33 x 22..27).
 
         rows  9-47  the flat roof: its rim and the deck with its lamps
         rows 48-55  the slab's front edge, the columns' caps in it
@@ -1210,7 +1239,7 @@ def contest_hall():
              PlainWall("side_e", (96, zb), (96, 73), -1, 32, side),
              PlainWall("back", (0, zb), (96, zb), -1, 32, side)]
     columns = Posts("columns", [(8, 16), (24, 32), (64, 72), (80, 88)], 80, zf, 32)
-    steps = Relief_top([(32, 80), (64, 80), (64, 88), (32, 88)], 0.5)
+    steps = OceanicMuseumSteps()
     return [roof, walls, columns, steps] + sides
 
 
@@ -3532,6 +3561,48 @@ def plain_room(width, height, plain_x, sides):
     return pieces
 
 
+def fortree_house1_furniture():
+    """The tree and drawer unit extend past the back wall's drawn foot.
+
+    Keep them specific to this shared layout: a loose match against the
+    wood's stripes could otherwise claim unrelated floor or wall art.
+    """
+    furniture = [
+        piece("block_trunk", [(48, 0, 80, 48), (50, 48, 78, 62)], 36, foot=62,
+              leave=("414a6a",), solid=True, side=(50, 0, 62, 16)),
+        piece("cabinet", [(16, 16, 32, 48)], 24, foot=48,
+              leave=("deac52", "bd8b31", "414a6a", "9c6a10")),
+    ]
+    for pc in furniture:
+        pc["alone"] = True
+    return furniture
+
+
+def steven_house_table(note):
+    """The note on this table is a story-dependent metatile, not a sprite."""
+    p = piece("table", [(64, 48, 128, 80)], 8, foot=80, legs=4,
+              leave=("ded552", "bdb431", "8b8b8b"),
+              when=(6, 4, 0x2D1 if note else 0x2F1))
+    p["alone"] = True
+    return [p]
+
+
+def steven_house_displays():
+    out = [piece("rock_display_%d" % y, [(160, y * 16, 176, (y + 2) * 16)],
+                 16, leave=("ded552", "bdb431", "8b8b8b"))
+           for y in (3, 5)]
+    for pc in out:
+        pc["alone"] = True
+    return out
+
+
+def steven_house_decks():
+    # The Beldum item ball is an object event on this otherwise blocked
+    # tabletop. This physical, zero-depth-shift support follows the sprite
+    # while preserving the game's collision and post-gift removal.
+    return [("LAYOUT_MOSSDEEP_CITY_STEVENS_HOUSE", 4, 3, 8, 8, 3, 1)]
+
+
 # ── Mr. Briney's house ────────────────────────────────────────────────────
 #
 # A room of tatami by the dock on Route 104: a chest of drawers, a small one
@@ -3597,6 +3668,47 @@ STAIR_ROOMS = [
 ]
 
 
+def devon_president_furniture():
+    """Office furniture; chair cells remain traversable as in the game."""
+    fl = DEVON_FLOOR
+    return [
+        piece("president_table", [(112, 61, 192, 120)], 11, leave=fl, back=64, solid=True),
+        piece("side_table", [(240, 61, 272, 120)], 11, leave=fl, back=64, solid=True),
+        piece("chair_w", [(80, 72, 96, 104)], 9, leave=fl, solid=True, side=(84, 76, 92, 84)),
+        piece("chair_e", [(272, 72, 288, 104)], 9, leave=fl, solid=True, side=(276, 76, 284, 84)),
+        piece("sofa", [(128, 24, 176, 48)], 10, leave=fl, solid=True, side=(136, 34, 144, 40)),
+        piece("case_n", [(16, 65, 32, 96)], 16, leave=fl, solid=True),
+        piece("case_s", [(16, 97, 32, 128)], 16, leave=fl, solid=True),
+    ]
+
+
+def devon_research_furniture():
+    """Repeated research desks and small furniture in the second-floor lab."""
+    fl = DEVON_FLOOR
+    pieces = []
+    # The monitor and desk are a single reusable workstation: its screen
+    # rises from the tabletop while the keyboard remains on the desk.
+    for row, z in enumerate((48, 96)):
+        for col, x in enumerate((96, 160, 224)):
+            desk = piece("workstation_%d_%d" % (row, col),
+                         [(x, z + 8, x + 32, z + 32)],
+                         8, leave=fl, back=z + 16, legs=4)
+            desk["screen"] = ((x + 2, z + 8, x + 16, z + 17),
+                              (x + 20, z + 12), 8)
+            pieces.append(desk)
+    for i, (x, z) in enumerate(((96, 80), (160, 80), (224, 80),
+                                 (96, 128), (160, 128), (224, 128),
+                                 (16, 80), (32, 96), (48, 96))):
+        pieces.append(piece("stool_%d" % i, [(x, z, x + 16, z + 16)],
+                            6, leave=fl, solid=True))
+    pieces += [
+        piece("planning_table", [(32, 64, 64, 96)], 9, leave=fl, solid=True),
+        piece("bin_n", [(16, 64, 32, 80)], 10, leave=fl, solid=True),
+        piece("bin_s", [(112, 80, 128, 96)], 10, leave=fl, solid=True),
+    ]
+    return pieces
+
+
 def stair_room(width, height, plain_x, doors, partition=None):
     w, h = width * 16, height * 16
     side = (plain_x * 16, 0, plain_x * 16 + 16, 32)
@@ -3632,7 +3744,25 @@ def stair_room(width, height, plain_x, doors, partition=None):
 
 def school_room():
     side = (176, 8, 192, 36)
-    return [
+    # Seats are on walkable cells and children can stand on those cells;
+    # keep their geometry low, independently of the blocked desks in front.
+    floor = ("dedede", "c5c5bd")
+    furniture = []
+    for y in (5, 7, 9):
+        for x in (1, 3, 8, 10):
+            furniture += [
+                piece("desk_%d_%d" % (x, y),
+                      [(x * 16, y * 16, x * 16 + 16, y * 16 + 12)],
+                      5, foot=y * 16 + 12, leave=floor, legs=False),
+                piece("seat_%d_%d" % (x, y + 1),
+                      [(x * 16, y * 16 + 12, x * 16 + 16, (y + 1) * 16 + 9)],
+                      3, foot=(y + 1) * 16 + 9, leave=floor, legs=False),
+            ]
+    furniture.append(piece("teacher_desk", [(80, 64, 112, 80)], 5,
+                           foot=80, leave=floor, legs=False))
+    for pc in furniture:
+        pc["alone"] = True
+    return furniture + [
         piece("wall", [(0, 8, 192, 36)], 28, fill=16, foot=36, side=side),
         piece("side_w", [], 28, side=side, walls=[((0, 176), (0, 36))]),
         piece("side_e", [], 28, side=side, walls=[((192, 36), (192, 176))]),
@@ -4023,11 +4153,97 @@ HALL_WALL_SIDE = (176, 4, 192, 64)      # a stretch of the middle's curtain with
 HALL_PALMS = ((8, 9), (42, 9), (2, 11), (5, 11), (45, 11), (48, 11),
               (3, 32), (7, 32), (11, 32), (39, 32), (43, 32), (47, 32))   # their pots' cells
 
+HALL_STAGES = ((18, 7), (6, 19), (30, 19))
+HALL_STAGE_HEIGHT = 3
+
+
+def lilycove_stage_pit():
+    # Stop the floor-level generic contest props from being reused underneath
+    # these physical stages; their raised copies are authored below.
+    return [(x * 16, y * 16, (x + 15) * 16, (y + 10) * 16) for x, y in HALL_STAGES]
+
+
+def lilycove_stage_decks():
+    out = []
+    for x, y in HALL_STAGES:
+        for cy in range(y, y + 10):
+            for cx in range(x, x + 15):
+                top = bottom = HALL_STAGE_HEIGHT
+                # Only the center flight descends toward the hall floor.
+                if x + 6 <= cx <= x + 8 and cy == y + 8:
+                    bottom = 2
+                elif x + 6 <= cx <= x + 8 and cy == y + 9:
+                    top, bottom = 2, 0
+                out.append(("LAYOUT_LILYCOVE_CITY_CONTEST_HALL", cx, cy,
+                            top, bottom, 0, 1))
+    return out
+
+
+def lilycove_stages():
+    pieces = []
+    cushions = sorted(STAGE_CUSHIONS, key=lambda r: (-r[3], r[0]))
+    cx, cy = HALL_STAGES[0]
+    dx, dy = cx * 16, (cy - 1) * 16
+    deltas = [(x - cx, y - cy) for x, y in HALL_STAGES[1:]]
+    for i, (x0, y0, x1, y1) in enumerate(cushions):
+        ax, ay = (dx + x0) // 16, (dy + y0) // 16
+        pieces.append(piece("stage_cushion_%d" % i,
+                            [(dx + x0, dy + y0, dx + x1, dy + y1)],
+                            4, base=HALL_STAGE_HEIGHT, leave=STAGE_FLOOR,
+                            at=[(ax + ox, ay + oy) for ox, oy in deltas]))
+    ax, ay = (dx + 144) // 16, (dy + 73) // 16
+    pieces.append(piece("stage_case", [(dx + 144, dy + 73, dx + 160, dy + 88)],
+                        8, base=HALL_STAGE_HEIGHT, leave=STAGE_FLOOR,
+                        at=[(ax + ox, ay + oy) for ox, oy in deltas]))
+    # Only the emblem and the colored front steps differ between the three
+    # stages. Share the large surface and its cushions; keep these small
+    # differences on separate texture patches to fit a 3DS building page.
+    different = {(7, 4), (7, 5)} | {(x, y) for x in (6, 7, 8) for y in (7, 8, 9)}
+    for n, (sx, sy) in enumerate(HALL_STAGES):
+        pieces.append(piece("block_stage%d_emblem" % n,
+                            [((sx + 7) * 16, (sy + 4) * 16,
+                              (sx + 8) * 16, (sy + 6) * 16)],
+                            HALL_STAGE_HEIGHT, fill=16, flat=True))
+        for step in range(3):
+            x0, x1 = (sx + 6) * 16, (sx + 9) * 16
+            y0, y1 = (sy + 7 + step) * 16, (sy + 8 + step) * 16
+            pieces.append(piece("block_stage%d_step%d" % (n, step), [(x0, y0, x1, y1)],
+                                HALL_STAGE_HEIGHT - step, fill=16, flat=True,
+                                side=(cx * 16 + 20, cy * 16 + 6,
+                                      cx * 16 + 28, cy * 16 + 10),
+                                skip=[(sx + 9, sy + 7 + step)]
+                                     + [(x, sy + 8 + step) for x in range(sx + 6, sx + 10)],
+                                walls=[((x0, y1), (x1, y1))]))
+    # Four smaller pieces pack far better alongside the hall's long wall
+    # textures than one 15-cell-wide surface, within the same page budget.
+    for n, (xa, ya, xb, yb) in enumerate(((0, 0, 7, 5), (7, 0, 15, 5),
+                                           (0, 5, 7, 10), (7, 5, 15, 10))):
+        shared = cells_rects([(cx + x, cy + y) for y in range(ya, yb) for x in range(xa, xb)
+                              if (x, y) not in different])
+        x0, y0, x1, y1 = (cx + xa) * 16, (cy + ya) * 16, (cx + xb) * 16, (cy + yb) * 16
+        walls = []
+        if yb == 10:
+            walls.append(((x0, y1), (x1, y1)))
+        if xb == 15:
+            walls.append(((x1, y1), (x1, y0)))
+        if xa == 0:
+            walls.append(((x0, y0), (x0, y1)))
+        pieces.append(piece("block_stage_%d" % n, shared, HALL_STAGE_HEIGHT, fill=16, flat=True,
+                            at=[(x + xa, y + ya) for x, y in HALL_STAGES[1:]],
+                            side=(cx * 16 + 20, cy * 16 + 6,
+                                  cx * 16 + 28, cy * 16 + 10),
+                            skip=[(cx + xb, cy + y) for y in range(ya, yb + 1)]
+                                 + [(cx + x, cy + yb) for x in range(xa, xb + 1)],
+                            walls=walls))
+    for pc in pieces:
+        pc["alone"] = True
+    return pieces
+
 
 def lilycove_contest_room():
     side = HALL_WALL_SIDE
     palms = sorted(HALL_PALMS, key=lambda c: (-c[1], c[0]))
-    return [piece("palm_%d_%d" % (cx, cy), [(cx * 16, cy * 16 - 16, cx * 16 + 16, cy * 16 + 14)],
+    return lilycove_stages() + [piece("palm_%d_%d" % (cx, cy), [(cx * 16, cy * 16 - 16, cx * 16 + 16, cy * 16 + 14)],
                   31, leave=HALL_FLOOR, card=True) for (cx, cy) in palms] + [
         piece("wall_ow", [(0, 68, 80, 128)], 60, fill=16, foot=128, side=side),
         piece("wall_oe", [(736, 68, 816, 128)], 60, fill=16, foot=128, side=side),
@@ -4500,6 +4716,10 @@ def tent_lobby():
     side = TENT_WALL_SIDE
     return [
         piece("machine", [(176, 56, 192, 88)], 24, leave=TENT_FLOOR),
+        # The rules board is in front of the west counter; it is not part of
+        # the counter surface. Keep its foot inside its original drawing.
+        piece("rules_board", [(56, 80, 88, 104)], 16, foot=104,
+              leave=TENT_FLOOR, solid=True),
         piece("counter_w", [(32, 29, 64, 48), (32, 48, 48, 96), (48, 76, 96, 96)], 6,
               leave=TENT_FLOOR,
               plan=[(32, 35), (64, 35), (64, 48), (48, 48)] + TENT_COUNTER_INNER
@@ -4616,6 +4836,14 @@ def shipyard_1f():
     fl = SHIPYARD_FLOOR
     side = SHIPYARD_WALL_SIDE
     return [
+        # The orange hoists are suspended just in front of the back wall.
+        # Extrude their original artwork two pixels towards the room, keeping
+        # the transparent gaps around the hook and both original placements.
+        dict(piece("crane_hook", [(272, 0, 288, 32)], 32,
+                   leave=("8b94a4", "ffffff", "dedede", "414a6a", "6a7b7b"),
+                   through=True, at=((20, 0),),
+                   run=[("hoist", [(275, 10), (284, 10), (284, 32), (275, 32)], 32, 34)]),
+             alone=True),
         # the submarine in its glass capsule, its nose out in front
         piece("sub_nose", [(192, 136, 224, 157)], 12, leave=fl),
         piece("capsule", [(176, 72, 240, 136)], 40, leave=fl),
@@ -4636,10 +4864,12 @@ def shipyard_1f():
         piece("boards_ne", [(304, 48, 336, 113)], 40, leave=fl),
         # the office
         piece("table", [(64, 96, 96, 128)], 6, leave=fl, solid=True),
-        # the desks with their computers, their sides their tops' lavender
-        piece("desk_n", [(0, 66, 32, 97)], 10, leave=fl, solid=True, side=(18, 78, 30, 88)),
-        piece("desk_m", [(0, 114, 32, 145)], 10, leave=fl, solid=True, side=(18, 126, 30, 136)),
-        piece("desk_s", [(0, 162, 32, 193)], 10, leave=fl, solid=True, side=(18, 174, 30, 184)),
+        # The Devon workstation already covers these desks in this room.
+        # Keep their extracted strips for other maps which need the extra
+        # pixels, but don't draw the duplicate strips at their origin.
+        dict(piece("desk_n", [(0, 66, 32, 97)], 10, leave=fl, solid=True, side=(18, 78, 30, 88)), reuse_only=True),
+        dict(piece("desk_m", [(0, 114, 32, 145)], 10, leave=fl, solid=True, side=(18, 126, 30, 136)), reuse_only=True),
+        dict(piece("desk_s", [(0, 162, 32, 193)], 10, leave=fl, solid=True, side=(18, 174, 30, 184)), reuse_only=True),
         # the model ship on the desk, with the grey strip of the desk's top
         # it stands on (outside the desk's outline, which closes its front)
         piece("model_ship", [(3, 24, 30, 38)], 10, base=8, leave=SHIPYARD_WALL[2:]),
@@ -4684,6 +4914,17 @@ def shipyard_2f():
         piece("wall", [(0, 0, 272, 32)], 32, fill=16, foot=32, side=side),
         piece("side_w", [], 32, side=side, walls=[((0, 240), (0, 32))]),
         piece("side_e", [], 32, side=side, walls=[((272, 32), (272, 240))]),
+        # The workshop drawn inside the balcony is inaccessible scenery. Give
+        # its machinery and girders volume without affecting either floor's
+        # collision. These are deliberately local to this layout: the same
+        # tiles elsewhere must not acquire a second copy of the machinery.
+        dict(piece("pit_console", [(144, 96, 176, 128)], 10, leave=fl), alone=True),
+        dict(piece("pit_capsule", [(176, 96, 240, 136)], 16, leave=fl), alone=True),
+        dict(piece("pit_nose", [(192, 136, 224, 157)], 10, leave=fl), alone=True),
+        dict(piece("pit_girder_w", [(160, 144, 176, 192)], 40, leave=fl), alone=True,
+             floor_tiles={(10, 9): 0x229, (10, 10): 0x228, (10, 11): 0x228}),
+        dict(piece("pit_girder_e", [(224, 160, 240, 192)], 24, leave=fl), alone=True,
+             floor_tiles={(14, 10): 0x228, (14, 11): 0x228}),
     ]
 
 
@@ -4752,9 +4993,49 @@ def institute_desk(name, x, y):
                         (x + 14, y + 4, x + 16, y + 20)], 8, leave=INSTITUTE_FLOOR, back=y + 12)
 
 
+INSTITUTE_CHAIRS = {
+    '1F': {'west': [(10, 5), (15, 5)], 'east': [(13, 5), (18, 5)]},
+    '2F': {'west': [(7, 4), (0, 4), (12, 4), (7, 8), (12, 8), (0, 9)],
+           'east': [(10, 4), (15, 4), (15, 8)]},
+}
+
+
+def institute_chair_cells(floor):
+    return [cell for cells in INSTITUTE_CHAIRS[floor].values() for cell in cells]
+
+
+def institute_chair_decks():
+    # These are walkable in the original. Height is visual only; it lifts an
+    # actor standing on the chair to its cushion without changing collision.
+    return [('LAYOUT_ROUTE119_WEATHER_INSTITUTE_%s' % floor, x, y, 6, 6, 0, 1)
+            for floor in ('1F', '2F') for x, y in institute_chair_cells(floor)]
+
+
+def institute_chair_exclusions(floor):
+    # Replace the incomplete reused lab seats, whose ground patches otherwise
+    # leave the back painted on the floor beneath the new chair.
+    return [(16*x, 16*y, 16*(x+1), 16*(y+1)) for x, y in institute_chair_cells(floor)]
+
+
+def institute_chairs(floor):
+    """Complete the side-facing chairs on their original walkable tiles."""
+    out = []
+    for side, cells in INSTITUTE_CHAIRS[floor].items():
+        for x, y in cells:
+            chair = piece('office_chair_%s_%d_%d' % (side, x, y),
+                          [(16*x, 16*y, 16*(x+1), 16*(y+1))],
+                          10, leave=INSTITUTE_FLOOR, solid=True)
+            chair['mesh_factory'] = (lambda west:
+                lambda ox, oz: [voxel_interior_meshes.InstituteChair(ox, oz, west)])(side == 'west')
+            # The two against the left wall have a darker floor underneath.
+            chair['floor_tiles'] = {(x, y): 0x272 if x == 0 else 0x252}
+            out.append(chair)
+    return out
+
+
 def institute_1f():
     side = INSTITUTE_SIDE
-    return [
+    return institute_chairs('1F') + [
         # the bed: its mattress 6 px (the footboard and legs its front), its
         # top back to the headboard, which stands at its head, the wall seen
         # between its rails (as a 17 px box, its blanket stood up)
@@ -4783,8 +5064,10 @@ def institute_1f():
 # (the four before it are 1F's pairs, found again).
 
 def institute_2f():
-    side = INSTITUTE_SIDE
-    return [institute_desk("desk_16_%d" % y, 16, y) for y in (48, 128)] + [
+    # INSTITUTE_SIDE is sampled from the 1F partition. At those coordinates
+    # on 2F it is a floor shadow, which used to be stretched up both walls.
+    side = (0, 0, 16, 32)
+    return institute_chairs('2F') + [institute_desk("desk_16_%d" % y, 16, y) for y in (48, 128)] + [
         # the last bookcase, single (the pairs before it are 1F's)
         piece("bookcase_e", [(208, 16, 240, 48)], 20, leave=INSTITUTE_FLOOR, against=32),
         piece("partition_n", [(64, 0, 80, 99)], 29, fill=16, foot=99, side=side, against=32,
@@ -6047,6 +6330,21 @@ def flat_art(make):
 
 
 SPECS = [
+    {
+        "name": "weather_institute_exterior",
+        "layout": voxel_weather_institute.LAYOUT,
+        "rect": voxel_weather_institute.RECT,
+        "owned": voxel_weather_institute.OWNED,
+        "ground": [GRASS],
+        "ground_fixed": True,
+        "ground_px": True,
+        "patch_own": True,
+        "relief_bare": True,
+        "relief_bare_cells": voxel_weather_institute.BARE_CLIFF,
+        "parts_art": voxel_weather_institute.parts,
+        "drawing": voxel_weather_institute.shifted_reference,
+        "exact": [(48, 32, 128, 96)],
+    },
     {
         "name": "littleroot_house_w",
         "layout": "LAYOUT_LITTLEROOT_TOWN",
@@ -7923,10 +8221,21 @@ SPECS = [
     {
         "name": layout[len("LAYOUT_"):].lower(),
         "interior": {"layout": layout, "ground": [ground],
-                     "pieces": own_shell(plain_room(width, height, plain_x, sides))},
+                     "pieces": (fortree_house1_furniture() if layout == "LAYOUT_FORTREE_CITY_HOUSE1" else [])
+                               + (steven_house_table(True) + steven_house_displays()
+                                  if layout == "LAYOUT_MOSSDEEP_CITY_STEVENS_HOUSE" else [])
+                               + own_shell(plain_room(width, height, plain_x, sides))},
     }
     for layout, width, height, ground, plain_x, sides in PLAIN_ROOMS
 ] + [
+    {
+        # On load, the game replaces the note with a plain table tile until
+        # the game is cleared. Both states must retain the same table model.
+        "name": "steven_house_table_clear",
+        "interior": {"layout": "LAYOUT_MOSSDEEP_CITY_STEVENS_HOUSE",
+                     "ground": [0x223], "draw": {(6, 4): 0x2F1},
+                     "pieces": steven_house_table(False)},
+    },
     {
         # Mr. Briney's house, by the dock on Route 104
         "name": "briney_room",
@@ -7937,7 +8246,8 @@ SPECS = [
     {
         "name": layout[len("LAYOUT_"):].lower(),
         "interior": {"layout": layout, "ground": [ground],
-                     "pieces": own_shell(stair_room(width, height, plain_x, doors, *extra))},
+                     "pieces": own_shell(stair_room(width, height, plain_x, doors, *extra))
+                               + (devon_president_furniture() if layout == "LAYOUT_RUSTBORO_CITY_DEVON_CORP_3F" else devon_research_furniture() if layout == "LAYOUT_RUSTBORO_CITY_DEVON_CORP_2F" else [])},
     }
     for layout, width, height, ground, plain_x, doors, *extra in STAIR_ROOMS
 ] + [
@@ -8026,7 +8336,8 @@ SPECS = [
         # contest stage's pieces)
         "name": "lilycove_contest_room",
         "interior": {"layout": "LAYOUT_LILYCOVE_CITY_CONTEST_HALL", "ground": [0x260],
-                     "pieces": own_shell(lilycove_contest_room())},
+                     "pieces": own_shell(lilycove_contest_room()),
+                     "pit": lilycove_stage_pit()},
     },
     {
         # Lilycove's Department Store, 1F
@@ -8179,11 +8490,15 @@ SPECS = [
     {
         "name": "institute_1f",
         "interior": {"layout": "LAYOUT_ROUTE119_WEATHER_INSTITUTE_1F", "ground": [0x252],
+                     "no_reuse": institute_chair_exclusions('1F'),
+                     "redrawn": [(r, "physical office chair") for r in institute_chair_exclusions('1F')],
                      "pieces": own_shell(institute_1f())},
     },
     {
         "name": "institute_2f",
         "interior": {"layout": "LAYOUT_ROUTE119_WEATHER_INSTITUTE_2F", "ground": [0x252],
+                     "no_reuse": institute_chair_exclusions('2F'),
+                     "redrawn": [(r, "physical office chair") for r in institute_chair_exclusions('2F')],
                      "pieces": own_shell(institute_2f())},
     },
     {
@@ -9349,6 +9664,85 @@ SPECS += [
                   "pieces": own_shell([ship_corridors_b1f_door(SHIP_DOOR_LOCKED)])}},
 ]
 
+# Mt. Pyre's graves share an upper-layer drawing over two different floor
+# tiles. They are individual stones even when neighboring cells touch. The
+# pale special graves on 4F/5F and the blue memorial on 6F use the same
+# method with their own textures. All four IDs occur only in Mt. Pyre's
+# Facility layouts; their lower-layer floor remains the map's own.
+SPECS += [{
+    "name": "mt_pyre_grave",
+    "components": {"secondary": "gTileset_Facility",
+                   "tiles": {0x2ee, 0x326, 0x2ed, 0x3d7},
+                   "height": 10, "block": 1, "upper": True, "separate": True},
+    "ground": [0x2e6],
+}]
+
+# Back and cross-room walls, split at every staircase and doorway. The
+# doorways and stairs themselves remain on the map for a separate pass.
+PYRE_WALL_RUNS = {
+    "1F": [(144, 0, 160, 32), (208, 0, 352, 32), (48, 48, 144, 80)],
+    "2F": [(0, 0, 16, 32), (64, 0, 144, 32), (192, 0, 208, 32)],
+    "3F": [(0, 0, 16, 32), (64, 0, 144, 32), (192, 0, 208, 32)],
+    "4F": [(112, 0, 144, 32), (192, 0, 208, 32), (0, 32, 112, 64),
+           (0, 64, 16, 96), (64, 64, 144, 96)],
+    "5F": [(0, 0, 16, 32), (64, 0, 96, 32), (96, 32, 208, 64),
+           (0, 64, 144, 96), (192, 64, 208, 96)],
+    "6F": [(0, 0, 16, 32), (64, 0, 208, 32), (0, 96, 160, 128),
+           (176, 96, 208, 128)],
+}
+SPECS += [{"name": "mt_pyre_%s_shell" % floor.lower(), "interior": {
+    "layout": "LAYOUT_MT_PYRE_%s" % floor, "ground": [0x2e6],
+    "pieces": own_shell([piece("wall_%d" % i, [(x0, y0, x1, y1)], 32,
+                               fill=16, foot=y1)
+                          for i, (x0, y0, x1, y1) in enumerate(runs)])}}
+          for floor, runs in PYRE_WALL_RUNS.items()]
+
+# The Space Center's common furniture is already reused from other rooms.
+# Its stair flight occupies the warp tile inside a framed recess.
+def interior_warp_flight(column, columns, up, top_row, riser_row, back_row):
+    pc = piece("stairwell_flight", [(column * 16, 16, (column + columns) * 16, 32)],
+               6, fill=16, cells=[(x, 1) for x in range(column, column + columns)])
+    pc["mesh_factory"] = lambda ox, oz: [voxel_interior_meshes.StairFlight(
+        1 if up else -1, columns * 16, top_row, riser_row, back_row)]
+    # The full warp tile is covered by the flight; the upstairs treads must
+    # be visible below the level of the surrounding room floor.
+    pc["empty_ground"] = True
+    pc["alone"] = True
+    return pc
+
+
+def interior_warp_decks():
+    # Height is measured at the north and south edges of the warp cell, in
+    # pixels. Flag 1 keeps depth fixed; flag 2 makes these signed heights.
+    return [(lid, x, 1, 6 if up else -3, 0, 0, 1 if up else 3)
+            for lid, x, up in (
+                ("LAYOUT_SLATEPORT_CITY_OCEANIC_MUSEUM_1F", 6, True),
+                ("LAYOUT_SLATEPORT_CITY_OCEANIC_MUSEUM_2F", 6, False),
+                ("LAYOUT_MOSSDEEP_CITY_SPACE_CENTER_1F", 13, True),
+                ("LAYOUT_MOSSDEEP_CITY_SPACE_CENTER_2F", 13, False))]
+
+
+for _space_floor in ("1F", "2F"):
+    _space_frame = piece("block_stair_frame", [(192, 0, 240, 8), (192, 8, 208, 32),
+                                                (224, 8, 240, 32)], 24, foot=32,
+                         skip=[(12, 1), (13, 1), (14, 1)])
+    _space_frame["mesh_factory"] = lambda ox, oz: [voxel_interior_meshes.StairFrame(ox, oz, 'space')]
+    _space_pieces = [
+        _space_frame,
+        interior_warp_flight(12, 3, _space_floor == "1F",
+                             1 if _space_floor == "1F" else 14,
+                             3 if _space_floor == "1F" else 12,
+                             4 if _space_floor == "1F" else 8),
+        piece("wall_back", [(0, 0, 192, 32)], 32, fill=16, foot=32),
+    ]
+    if _space_floor == "2F":
+        _space_pieces.insert(0, piece("rail", [(16, 64, 208, 80)], 12, through=True))
+    SPECS.append({"name": "space_center_inside_%s" % _space_floor.lower(), "interior": {
+        "layout": "LAYOUT_MOSSDEEP_CITY_SPACE_CENTER_%s" % _space_floor,
+        "ground": [0x2f0], "pieces": own_shell(_space_pieces),
+        "redrawn": [((192, 0, 240, 32), "physical stairwell and frame")]}})
+
+
 
 
 # The Aqua Hideout (#179), in the Facility tiles of Stern's Shipyard and the
@@ -9366,6 +9760,45 @@ SPECS += [
 AQUA_TANKS = {"1F": ((2, 16), (24, 19), (2, 23), (24, 24)), "B2F": ((17, 7), (21, 8), (25, 8), (28, 8))}
 AQUA_FLOOR = ("acb494", "839473", "dedec5", "6a7b41", "8bb4ac", "a4cdbd", "9c8b94", "628b83", "739c8b")
 AQUA_SEE = AQUA_FLOOR + ("526ad5", "29418b", "39529c", "6a83d5", "acc5e6", "8ba4de")
+
+
+def aqua_sofa_decks():
+    # Both cushion cells can be walked on in the original. Lift the player to
+    # the seat and the slightly higher north arm, without shifting depth.
+    return [("LAYOUT_AQUA_HIDEOUT_B1F", 21, 8, 7, 5, 0, 1),
+            ("LAYOUT_AQUA_HIDEOUT_B1F", 21, 9, 5, 5, 0, 1)]
+
+
+def aqua_b2f_pool_rims():
+    # The water keeps its own metatiles and animation. These narrow strips
+    # only add a low edge where the original art draws the rocky pool bank.
+    groups = [
+        ('n', [(x, 16) for x in range(2, 13)] + [(x, 17) for x in range(14, 22)]),
+        ('w', [(1, y) for y in range(17, 23)]),
+        ('e', [(22, y) for y in range(18, 23)]),
+        ('nw', [(1, 16)]),
+        ('ne', [(13, 16), (22, 17)]),
+    ]
+    out = []
+    for sides, cells in groups:
+        x, y = cells[0]
+        ox, oz = 16*x, 16*y
+        shape = []
+        if 'n' in sides:
+            shape.append((ox, oz, ox + 16, oz + 3))
+        if 'w' in sides:
+            shape.append((ox, oz, ox + 3, oz + 16))
+        if 'e' in sides:
+            shape.append((ox + 13, oz, ox + 16, oz + 16))
+        rim = piece('pool_rim_' + sides, shape, 3, leave=AQUA_SEE,
+                    solid=True, at=cells[1:])
+        rim['mesh_factory'] = (lambda side:
+            lambda x0, y0: [voxel_interior_meshes.AquaPoolRim(side)])(sides)
+        rim['keep_ground'] = True
+        out.append(rim)
+    return out
+
+
 AQUA_MAPS = {
     "1F": """
 .....######################.
@@ -9478,12 +9911,70 @@ def aqua_hideout(floor):
     out += [piece("block_tank_%d_%d" % (x, y), [(x * 16, y * 16, x * 16 + 32, y * 16 + 32)], 20,
                   leave=AQUA_FLOOR)
             for (x, y) in AQUA_TANKS.get(floor, ())]
+    if floor == "B1F":
+        # The adjacent pods and the central command table are a different
+        # drawing from the freestanding pod below. Claim them before the
+        # partition, which otherwise folds their upper halves into its face.
+        pods = piece("paired_pods", [(240, 112, 256, 144)], 20, foot=144,
+                     at=[(16, 7)], leave=AQUA_FLOOR)
+        table = piece("command_table", [(288, 133, 320, 168)], 10,
+                      foot=168, legs=4, leave=AQUA_FLOOR)
+        # A side-facing sofa, not a floor mat: its back runs along the east
+        # edge, with a low cushion and raised arms at its north and south.
+        # Keep the original footprint and colour its sides from its own dark
+        # outline, rather than stretching the neighbouring carpet over them.
+        bench = piece("side_sofa", [(336, 136, 352, 168)], 10, leave=AQUA_FLOOR)
+        bench["mesh_factory"] = lambda ox, oz: [voxel_interior_meshes.AquaSideSofa(ox, oz)]
+        # The wall's shadow and the lighter carpet use different metatiles;
+        # keep their original patterns visible around the smaller sofa.
+        bench["floor_tiles"] = {(21, 8): 0x3e6, (21, 9): 0x3e5, (21, 10): 0x3e5}
+        pods["alone"] = table["alone"] = bench["alone"] = True
+        out[0:0] = [pods, table, bench]
+        # Three identical freestanding blue pods. The two that overlap one
+        # another against the north partition need their own later pass.
+        out.insert(0, piece("blue_pod", [(256, 240, 272, 272)], 20,
+                            at=[(24, 18), (25, 18)], leave=AQUA_FLOOR))
+    elif floor == "B2F":
+        # The two narrow control units sit beside the larger machines. Their
+        # fronts extend into the next, walkable tile, but only its back half;
+        # keep the space where an actor's feet land clear.
+        for x in (20, 27):
+            console = piece('small_console_%d' % x,
+                            [(16*x, 128, 16*(x+1), 152)],
+                            20, foot=152, back=144, leave=AQUA_FLOOR,
+                            solid=True, legs=False,
+                            side=(16*x+2, 148, 16*x+14, 152))
+            console['floor_tiles'] = {(x, 8): 0x228, (x, 9): 0x228}
+            # Only the top 24 rows belong to the console; the remaining
+            # eight are carpet supplied by the explicit floor patch.
+            console['exact'] = [(0, 0, 16, 24)]
+            out.insert(0, console)
+        # The deck's taller shared stacks already stand in this room, but
+        # these shorter and staggered columns have different tile runs. Model
+        # each in its own cell column and restore the carpet underneath.
+        # The four-cell column at (23,12) replaces an incomplete reused
+        # three-cell stack, which left its bottom painted across the floor.
+        for x, y, length in ((2, 6, 3), (3, 6, 3), (4, 7, 2),
+                             (21, 14, 2), (23, 12, 4),
+                             (31, 18, 2), (32, 18, 2)):
+            cargo = piece('cargo_%d_%d' % (x, y),
+                          [(16*x, 16*y, 16*(x+1), 16*(y+length))],
+                          16*length - 8, foot=16*(y+length),
+                          leave=AQUA_FLOOR, legs=False)
+            cargo['extra_mesh_factory'] = (lambda h:
+                lambda ox, oz: [voxel_interior_meshes.AquaCargoCap(h)])(16*length - 8)
+            cargo['floor_tiles'] = {(x, y+j): 0x228 for j in range(length)}
+            out.insert(0, cargo)
+        out[0:0] = aqua_b2f_pool_rims()
     return out
 
 
 SPECS += [{"name": "aqua_hideout_%s" % f.lower(),
            "interior": {"layout": "LAYOUT_AQUA_HIDEOUT_%s" % f, "ground": [0x228],
-                        "pieces": own_shell(aqua_hideout(f))}}
+                        "pieces": own_shell(aqua_hideout(f)),
+                        **({"pit": [(23*16, 12*16, 24*16, 16*16)]} if f == "B2F" else {}),
+                        "redrawn": ([((336, 126, 352, 168), "physical sofa")]
+                                    if f == "B1F" else [])}}
           for f in ("1F", "B1F", "B2F")]
 
 
@@ -9500,7 +9991,14 @@ SPECS += [{"name": "aqua_hideout_%s" % f.lower(),
 MAGMA_FLOOR = ("d59c8b", "bd8373", "9c6252")
 MAGMA_MACHINES = {
     "3F_2R": [("console", 3, 6, 2, 3, 24), ("console", 5, 6, 2, 3, 24), ("tank", 20, 3, 2, 3, 30),
-              ("drill", 7, 1, 2, 2, 16), ("drill", 9, 1, 2, 2, 16), ("drill", 11, 1, 2, 2, 16)],
+              ("drill", 7, 1, 2, 2, 16), ("drill", 9, 1, 2, 2, 16), ("drill", 11, 1, 2, 2, 16),
+              ("drill", 7, 3, 2, 2, 16), ("drill", 9, 3, 2, 2, 16),
+              ("drill", 3, 9, 2, 2, 16), ("drill", 5, 10, 2, 2, 16),
+              ("housing", 13, 1, 2, 2, 16), ("housing", 15, 1, 2, 2, 16),
+              ("housing", 17, 1, 2, 2, 16), ("housing", 17, 3, 2, 2, 16),
+              ("housing", 20, 6, 2, 2, 16), ("housing", 20, 8, 2, 2, 16),
+              ("main_console", 10, 6, 7, 3, 24), ("console", 11, 9, 2, 3, 24),
+              ("tank", 13, 9, 2, 3, 30), ("tank", 15, 9, 2, 3, 30)],
     "3F_3R": [("robot", 18, 20, 2, 2, 16)],
     "2F_1R": [("capsule", 16, 16, 2, 3, 32), ("dish_console", 14, 16, 2, 3, 24)],
     "4F": [("drill_floor", 12, 2, 2, 2, 16), ("drill_floor", 14, 2, 2, 2, 16), ("drill_floor", 9, 3, 2, 2, 16),
@@ -9513,9 +10011,7 @@ SPECS += [{"name": "magma_hideout_%s" % f.lower(),
                                    for (k, x, y, w, h, ht) in machines]}}
           for f, machines in MAGMA_MACHINES.items()]
 
-# Steven's room has two identical rock clusters on blocked cells. Keep this
-# first pass local to the room until the same tiles have been checked on the
-# other cave maps; their surrounding terrain and collision may differ.
+# Steven's room has two identical rock clusters on blocked cells.
 _granite_steven_rocks = [
     piece("rock_%d_%d" % (x, y), cells_rects([(x, y)]), 8, round="dome")
     for x, y in ((5, 5), (10, 8))
@@ -9525,3 +10021,204 @@ for _rock in _granite_steven_rocks:
 SPECS += [{"name": "granite_steven_room", "interior": {
     "layout": "LAYOUT_GRANITE_CAVE_STEVENS_ROOM", "ground": [0x201],
     "pieces": _granite_steven_rocks}}]
+
+# The 0x203 cluster and the smaller 0x202 cluster occur on blocked cells
+# along the approach. Each floor shares one mesh per kind across placements;
+# leave the surrounding cave walls and path tiles to the map until their
+# relief is modelled separately.
+_granite_approach_rocks = {
+    "1F": [(7, 1), (32, 1), (12, 6), (16, 7), (38, 8), (21, 13), (32, 13)],
+    "B1F": [(30, 6), (27, 11), (29, 11), (22, 12), (19, 16),
+            (11, 20), (15, 20), (3, 22), (13, 22), (24, 22)],
+    "B2F": [(25, 5), (19, 11), (6, 12), (3, 22)],
+}
+_granite_approach_rocks_small = {
+    "1F": [(12, 1), (13, 1), (25, 1), (13, 6), (12, 7),
+           (16, 8), (4, 10), (38, 10), (33, 13), (8, 14)],
+    "B1F": [(21, 4), (3, 11), (21, 12), (18, 16),
+            (25, 16), (29, 18), (5, 19), (11, 19)],
+    "B2F": [(22, 11), (10, 20)],
+}
+for _floor, _places in _granite_approach_rocks.items():
+    _x, _y = _places[0]
+    _small = _granite_approach_rocks_small[_floor]
+    _sx, _sy = _small[0]
+    SPECS.append({"name": "granite_approach_%s" % _floor.lower(), "interior": {
+        "layout": "LAYOUT_GRANITE_CAVE_%s" % _floor, "ground": [0x201],
+        "pieces": [piece("rocks", cells_rects([(_x, _y)]), 8, round="dome",
+                         at=_places[1:]),
+                   piece("rocks_small", cells_rects([(_sx, _sy)]), 8, round="dome",
+                         at=_small[1:])]}})
+
+# Rusturf's stationary rock drawings are part of the terrain, not the
+# breakable Rock Smash object events. Each tile gets a rounded mesh with the
+# same colors, placed on its own floor and at the cell's relief height.
+_rusturf_yellow_rocks = {
+    0x203: [(7, 10), (3, 4), (32, 12), (22, 13), (26, 13), (20, 15), (22, 16), (20, 20)],
+    0x204: [(3, 5), (33, 7), (31, 11), (32, 11)],
+}
+_rusturf_gray_rocks = {
+    0x205: [(14, 7), (1, 0), (11, 0), (17, 0), (16, 1), (32, 1), (29, 2), (32, 2),
+            (24, 7), (26, 8), (16, 9), (10, 10), (22, 10), (10, 15), (0, 16)],
+    0x206: [(21, 7), (0, 0), (23, 0), (28, 2), (30, 4), (19, 8),
+            (13, 9), (25, 9), (15, 11), (1, 14), (11, 15), (1, 17)],
+}
+for _kind, _ground, _rock_places in (("yellow", 0x201, _rusturf_yellow_rocks),
+                                     ("gray", 0x211, _rusturf_gray_rocks)):
+    _pieces = []
+    for _tile, _places in _rock_places.items():
+        _x, _y = _places[0]
+        _rock = piece("rock_%03x" % _tile, cells_rects([(_x, _y)]), 8,
+                      round="dome", at=_places[1:])
+        _rock["clip_projected_art"] = True
+        _pieces.append(_rock)
+    SPECS.append({"name": "rusturf_rocks_" + _kind, "interior": {
+        "layout": "LAYOUT_RUSTURF_TUNNEL", "ground": [_ground], "pieces": _pieces}})
+
+# The same two blocked rock-cluster metatiles occur along Victory Road.
+_victory_rocks = [
+    piece("rocks", cells_rects([(41, 5)]), 8, round="dome", at=[(18, 28), (11, 39)]),
+    piece("rocks_small", cells_rects([(40, 3)]), 8, round="dome", at=[(11, 40)]),
+]
+_victory_b1_rock = piece("rock", cells_rects([(16, 16)]), 8, round="dome")
+_victory_b1_rock["alone"] = True
+SPECS += [
+    {"name": "victory_road_1f_rocks", "interior": {
+        "layout": "LAYOUT_VICTORY_ROAD_1F", "ground": [0x201], "pieces": _victory_rocks}},
+    {"name": "victory_road_b1f_rocks", "interior": {
+        "layout": "LAYOUT_VICTORY_ROAD_B1F", "ground": [0x201], "pieces": [_victory_b1_rock]}},
+]
+
+# Slateport's Oceanic Museum: free-standing exhibits first.  The top of a
+# display is drawn a row above its blocked foot, so the model must include
+# that art while leaving the surrounding walking and story-event tiles alone.
+# The walls, stairways and wall-mounted exhibits are a later pass.
+def oceanic_counter(name, x):
+    """A U-shaped counter, open on the south for its attendant."""
+    p = piece(name, [(x, 94, x + 64, 112), (x, 112, x + 16, 144),
+                     (x + 48, 112, x + 64, 144)], 8,
+              plan=[(x, 104), (x + 4, 104), (x + 4, 103), (x + 6, 103),
+                    (x + 6, 102), (x + 58, 102), (x + 58, 103),
+                    (x + 60, 103), (x + 60, 104), (x + 64, 104),
+                    (x + 64, 144), (x + 48, 144),
+                    (x + 48, 120), (x + 16, 120), (x + 16, 144), (x, 144)])
+    p["alone"] = True
+    return p
+
+
+def oceanic_back_walls(floor):
+    # The stair cell is shared with the frame and recess geometrically, but
+    # only the flight owns its ground so the descending stairs remain visible.
+    frame = piece("stairwell_frame", [(87, 0, 121, 8), (87, 8, 93, 32),
+                                      (115, 8, 121, 32)], 28, foot=32,
+                  skip=[(6, 1)])
+    frame["mesh_factory"] = lambda ox, oz: [voxel_interior_meshes.StairFrame(ox, oz, 'museum')]
+    return own_shell([
+        frame,
+        interior_warp_flight(6, 1, floor == "1F", 12 if floor == "1F" else 8,
+                             14 if floor == "1F" else 10, 1),
+        piece("wall_w", [(0, 0, 87, 32)], 32, fill=16, foot=32),
+        piece("wall_e", [(121, 0, 320, 32)], 32, fill=16, foot=32),
+        piece("side_w", [], 32, side=(0, 0, 16, 32), walls=[((0, 144), (0, 32))]),
+        piece("side_e", [], 32, side=(0, 0, 16, 32), walls=[((320, 32), (320, 144))]),
+    ])
+
+
+SPECS += [
+    {"name": "oceanic_museum_1f", "interior": {
+        "layout": "LAYOUT_SLATEPORT_CITY_OCEANIC_MUSEUM_1F", "ground": [0x201],
+        "redrawn": [((87, 0, 121, 32), "physical stairwell and frame")],
+        "pieces": [
+            oceanic_counter("counter_w", 80),
+            oceanic_counter("counter_e", 176),
+            piece("column_n", [(32, 48, 48, 80)], 24, round="lathe"),
+            piece("column_s", [(32, 96, 48, 128)], 24, round="lathe"),
+            piece("display_w", [(240, 48, 256, 80)], 20),
+            piece("display_ne", [(288, 48, 304, 80)], 20),
+            piece("display_se", [(288, 96, 304, 128)], 20),
+        ] + oceanic_back_walls("1F")}},
+    {"name": "oceanic_museum_2f", "interior": {
+        "layout": "LAYOUT_SLATEPORT_CITY_OCEANIC_MUSEUM_2F", "ground": [0x201],
+        "redrawn": [((87, 0, 121, 32), "physical stairwell and frame")],
+        "pieces": own_shell([
+            piece("wall_exhibit_%d" % x, [(x * 16, 16, (x + 2) * 16, 39)],
+                  12, foot=39, leave=("006a73", "208b94", "4aa4a4"),
+                  side=(x * 16 + 3, 18, x * 16 + 13, 30)) for x in (8, 15, 18)]) + [
+            piece("column_n", [(288, 48, 304, 80)], 24, round="lathe"),
+            piece("column_s", [(288, 96, 304, 128)], 24, round="lathe"),
+            piece("terminal_w", [(192, 56, 224, 80)], 16),
+            piece("terminal_e", [(240, 56, 272, 80)], 16),
+            piece("ship_display", [(208, 96, 240, 128)], 12),
+            piece("exhibit_n", [(32, 48, 96, 80)], 10, solid=True,
+                  side=(40, 70, 88, 80)),
+            piece("exhibit_s", [(32, 96, 96, 128)], 10, solid=True,
+                  side=(40, 118, 88, 128)),
+        ] + oceanic_back_walls("2F")}},
+]
+
+
+# Recessed cave mouths: only the listed permanent entrances are enabled.
+# Other entrances with matching artwork can change with story flags.
+import voxel_mt_chimney  # noqa: E402
+SPECS.append(voxel_mt_chimney.machine_spec())
+SPECS.append(voxel_mt_chimney.crater_backing_spec())
+SPECS.append(voxel_mt_chimney.crater_east_backing_spec())
+import voxel_pyre_altar  # noqa: E402
+SPECS.append(voxel_pyre_altar.spec())
+SPECS += voxel_pyre_altar.marker_specs()
+import voxel_cave_mouth  # noqa: E402
+import voxel_pyre_entrance  # noqa: E402
+SPECS.append({
+    'name': 'mt_pyre_route122_entrance',
+    'layout': voxel_pyre_entrance.LAYOUT,
+    'rect': voxel_pyre_entrance.RECT,
+    'owned': voxel_pyre_entrance.OWNED,
+    'ground': [0x001],
+    'parts_art': voxel_pyre_entrance.parts,
+    'placed': [(voxel_pyre_entrance.LAYOUT, 21, 28, 0x001)],
+    'exact': [(0, 0, 48, 32)],
+})
+SPECS += [{
+    "name": "rusturf_recessed_mouth",
+    "layout": "LAYOUT_ROUTE116",
+    "rect": (47, 7, 1, 2),
+    "ground": [0x001],
+    "parts_art": voxel_cave_mouth.parts_art,
+    "placed": voxel_cave_mouth.STYLES['standard']['placed'],
+    "exact": [(0, 0, 16, 32)],
+}]
+
+for _cave_style, _cave_parts in (
+        ('granite', voxel_cave_mouth.granite_parts_art),
+        ('fiery', voxel_cave_mouth.fiery_parts_art),
+        ('meteor', voxel_cave_mouth.meteor_parts_art)):
+    _cave_placed = voxel_cave_mouth.STYLES[_cave_style]['placed']
+    _cave_layout, _cave_x, _cave_y, _cave_ground = _cave_placed[0]
+    SPECS.append({
+        'name': 'recessed_cave_mouth_' + _cave_style,
+        'layout': _cave_layout,
+        'rect': (_cave_x, _cave_y, 1, 2),
+        'ground': [_cave_ground],
+        'parts_art': _cave_parts,
+        'placed': _cave_placed,
+        'exact': [(0, 0, 16, 32)],
+    })
+
+# Story-switched cave mouths have separate models for the open and closed
+# tile states. The same foundation supports both without floating terrain.
+import voxel_story_cave_mouth  # noqa: E402
+for _story_style, _story_config in voxel_story_cave_mouth.STYLES.items():
+    _story_placed = _story_config['placed']
+    _story_layout, _story_x, _story_y, _story_ground = _story_config.get('reference', _story_placed[0])
+    _story_spec = {
+        'name': 'story_cave_mouth_' + _story_style,
+        'layout': _story_layout,
+        'rect': (_story_x, _story_y, 1, 2),
+        'ground': [_story_ground],
+        'parts_art': voxel_story_cave_mouth.parts_for(_story_style),
+        'placed': _story_placed,
+        'exact': [(0, 0, 16, 32)],
+    }
+    if 'when' in _story_config:
+        _story_spec['when'] = _story_config['when']
+    SPECS.append(_story_spec)

@@ -3774,6 +3774,7 @@ def model_world_tris(model, cell_x, cell_y):
 
 def ground_tris(layout, x0, y0, x1, y1, override, atlas_cache):
     """Flat ground for context; cells in `override` draw that metatile.
+    A None override leaves that cell open for a recessed model.
 
     Returns (tris, texture) using a small atlas of the metatiles involved.
     """
@@ -3782,7 +3783,8 @@ def ground_tris(layout, x0, y0, x1, y1, override, atlas_cache):
         for x in range(x0, x1):
             if 0 <= x < layout.w and 0 <= y < layout.h:
                 m = override.get((x, y), layout.metatile(x, y))
-                ids.setdefault(m, len(ids))
+                if m is not None:
+                    ids.setdefault(m, len(ids))
     cols = 16
     tex = Image.new("RGBA", (cols * 16, ((len(ids) + cols - 1) // cols) * 16), (0, 0, 0, 255))
     for m, i in ids.items():
@@ -3793,6 +3795,8 @@ def ground_tris(layout, x0, y0, x1, y1, override, atlas_cache):
             if not (0 <= x < layout.w and 0 <= y < layout.h):
                 continue
             m = override.get((x, y), layout.metatile(x, y))
+            if m is None:
+                continue
             i = ids[m]
             u0, v0 = (i % cols) * 16, (i // cols) * 16
             a = (x, 0, y, u0, v0)

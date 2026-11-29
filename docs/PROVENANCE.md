@@ -17,6 +17,21 @@ Where every part of Emerald 3DS comes from, and what ships where.
 | libctru, citro2d, citro3d | devkitPro | zlib | no | linked |
 | Python, Tk, Pillow, PyInstaller runtime | their projects | PSF / BSD / HPND / GPL+exception | no | inside the builder |
 
+## Artwork and review images in this fork
+
+The voxel dragon and Sky Pillar banner artwork was supplied by the fork's
+maintainer. Its Blender source, reframed GLB and converted CGFX are kept in
+`3ds_port/assets/artwork/sky-pillar-v11.*` and
+`sky-pillar-v11-centered.glb`. The forwarder uses the CGFX and
+`banner-short.wav`, a shortened excerpt of the existing original banner jingle.
+
+Images in `3ds_port/docs/images/` and the Victory Road experiment folders are
+engine and emulator captures made to review the geometry work. They depict
+the game's graphics, whose ownership remains with Nintendo, Game Freak and
+Creatures; they are documentation rather than assets loaded by the game.
+Their provenance and the larger comparison images are recorded explicitly in
+`tools/release_audit_allow.toml`.
+
 ## Rules the tooling enforces
 
 - `tools/release_audit.py --strict` fails on ROMs, saves, packs, logs,

@@ -1,0 +1,41 @@
+--- a/data/maps/AquaHideout_B2F/scripts.inc
++++ b/data/maps/AquaHideout_B2F/scripts.inc
+@@ -43,6 +43,13 @@
+ 	end
+ 
+ AquaHideout_B2F_EventScript_SubmarineEscape::
++#ifdef PORT_BRIDGE
++    @ Return from battle to Matt's admission before revealing the escape route.
++    camera_pair LOCALID_PLAYER, LOCALID_AQUA_HIDEOUT_MATT
++    camera_height 8
++    camera_orbit 72, 60, -4, 115
++    waitcamera
++#endif
+ 	setvar VAR_0x8008, LOCALID_AQUA_HIDEOUT_MATT
+ 	setvar VAR_0x8009, LOCALID_AQUA_HIDEOUT_SUBMARINE
+ 	applymovement VAR_0x8008, Common_Movement_WalkInPlaceFasterLeft
+@@ -52,10 +59,24 @@
+ 	waitmovement 0
+ 	msgbox AquaHideout_B2F_Text_OurBossGotThroughHisPreparations, MSGBOX_DEFAULT
+ 	closemessage
++#ifdef PORT_BRIDGE
++    @ Make room for the shadow submarine to leave the bay.
++    camera_pair LOCALID_AQUA_HIDEOUT_MATT, LOCALID_AQUA_HIDEOUT_SUBMARINE
++    camera_orbit 60, 90, -4, 105
++    waitcamera
++    setvar VAR_0x8008, LOCALID_AQUA_HIDEOUT_MATT
++    setvar VAR_0x8009, LOCALID_AQUA_HIDEOUT_SUBMARINE
++#endif
+ 	applymovement VAR_0x8008, Common_Movement_WalkInPlaceFasterLeft
+ 	applymovement VAR_0x8009, AquaHideout_B2F_Movement_SumbarineDepartLeft
+ 	waitmovement 0
+ 	removeobject VAR_0x8009
++#ifdef PORT_BRIDGE
++    camera_pair LOCALID_PLAYER, LOCALID_AQUA_HIDEOUT_MATT
++    camera_orbit 60, 60, -4, 115
++    waitcamera
++    setvar VAR_0x8008, LOCALID_AQUA_HIDEOUT_MATT
++#endif
+ 	delay 20
+ 	applymovement VAR_0x8008, Common_Movement_FacePlayer
+ 	waitmovement 0

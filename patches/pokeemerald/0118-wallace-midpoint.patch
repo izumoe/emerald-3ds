@@ -1,0 +1,56 @@
+--- a/data/maps/CaveOfOrigin_B1F/scripts.inc
++++ b/data/maps/CaveOfOrigin_B1F/scripts.inc
+@@ -16,7 +16,18 @@
+     @ Pull back as the world expands around the pair, keeping their size.
+     camera_orbit 720, 80, -20, 125
+ #endif
++#ifdef PORT_BRIDGE
++    msgbox CaveOfOrigin_B1F_Text_CameraIntroduction, MSGBOX_DEFAULT
++    @ The story turns to the ancient Pokémon: move around the pair and settle
++    @ the lens, while the next page plays. Re-target from the displayed pose.
++    camera_dolly_zoom FALSE, 180
++    camera_roll 0, 180
++    camera_focus LOCALID_CAVE_OF_ORIGIN_WALLACE, 120
++    camera_orbit 300, 70, -16, 150
++    msgbox CaveOfOrigin_B1F_Text_CameraLegend, MSGBOX_DEFAULT
++#else
+ 	msgbox CaveOfOrigin_B1F_Text_WallaceStory, MSGBOX_DEFAULT
++#endif
+ 	closemessage
+ 	applymovement LOCALID_CAVE_OF_ORIGIN_WALLACE, Common_Movement_WalkInPlaceFasterUp
+ 	waitmovement 0
+@@ -124,6 +135,34 @@
+ 	.string "But even I have no clue as to\n"
+ 	.string "RAYQUAZA's whereabouts…$"
+ 
++#ifdef PORT_BRIDGE
++CaveOfOrigin_B1F_Text_CameraIntroduction:
++	.string "Ah, so you are {PLAYER}{KUN}?\n"
++	.string "I've heard tales of your exploits.\p"
++	.string "My name is WALLACE.\p"
++	.string "I was once the GYM LEADER of\n"
++	.string "SOOTOPOLIS, but something came up.\p"
++	.string "So now, I've entrusted my mentor JUAN\n"
++	.string "with the GYM's operation.\p"
++	.string "… … … … … …\n"
++	.string "… … … … … …$"
++
++CaveOfOrigin_B1F_Text_CameraLegend:
++	.string "GROUDON and KYOGRE, the two POKéMON\n"
++	.string "wreaking havoc here, are considered\l"
++	.string "to be super-ancient POKéMON.\p"
++	.string "But there aren't just two super-\n"
++	.string "ancient POKéMON.\p"
++	.string "There is one more somewhere.\p"
++	.string "Somewhere, there is a super-\n"
++	.string "ancient POKéMON named RAYQUAZA.\p"
++	.string "It's said that it was RAYQUAZA that\n"
++	.string "becalmed the two combatants in\l"
++	.string "the distant past.\p"
++	.string "But even I have no clue as to\n"
++	.string "RAYQUAZA's whereabouts…$"
++#endif
++
+ CaveOfOrigin_B1F_Text_WhereIsRayquaza:
+ 	.string "WALLACE: {PLAYER}{KUN}, do you perhaps\n"
+ 	.string "know where RAYQUAZA is now?\p"

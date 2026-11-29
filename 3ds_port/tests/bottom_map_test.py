@@ -90,6 +90,7 @@ typedef bool bool8;
 #define CTR_TEXT(english, spanish, french, italian, portuguese, german, japanese) spanish
 #define SPECIES_NONE 0
 #define FLAG_GET_SEEN 0
+#define FLAG_GET_CAUGHT 1
 #define VAR_REPEL_STEP_COUNT 0x4021
 #define VAR_ALTERING_CAVE_WILD_SET 0x403E
 #define MAP_GROUP(map) ((map) >> 8)
@@ -113,7 +114,8 @@ struct CtrDexView { u8 state, national, data[300]; };
     source += between(bottom, 'typedef struct\n{\n    u16 species;      /* SPECIES_NONE: empty slot */', '} MonView;')
     source += between(bottom, 'typedef struct\n{\n    u16 species, iconSpecies, hp, maxHp;', '} TargetView;')
     source += between(bottom, '#define ENC_ROWS', '} EncRow;')
-    for name in ('ENC_SHOWN', 'OPT_ROWS_SHOWN', 'NUZ_TEXT'):
+    source += between(bottom, 'typedef struct { u8 mapsec, berry, ready, count; } BerryNote;', '} BerryNote;')
+    for name in ('ENC_SHOWN', 'OPT_ROWS_SHOWN', 'NUZ_TEXT', 'BERRY_NOTES_SHOWN'):
         source += define(bottom, name)
     source += between(bottom, '/* Everything a redraw reads.', '} ViewState;')
     source += between(bottom, 'enum { NATIVE_NONE,', '};')
@@ -180,9 +182,12 @@ static const struct WildPokemonInfo *CtrEncounters_Land(const struct WildPokemon
 }
 static unsigned sMapped;
 static u16 CtrEncounters_DisplaySpecies(u16 species) {return sMapped&&species==1?(sMapped==2?2:7):species;}
-static int8_t sSeen[256];
+static int8_t sSeen[256], sCaught[256];
 static u16 SpeciesToNationalPokedexNum(u16 species) {return species+100;}
-static int8_t GetSetPokedexFlag(u16 national,u8 caseId) {assert(caseId==FLAG_GET_SEEN);return sSeen[national];}
+static int8_t GetSetPokedexFlag(u16 national,u8 caseId) {
+    assert(caseId==FLAG_GET_SEEN || caseId==FLAG_GET_CAUGHT);
+    return caseId==FLAG_GET_SEEN ? sSeen[national] : sCaught[national];
+}
 static int sExtra[3];
 static int CtrExtras_Get(const char *key) {
     if(!strcmp(key,"map_encounters"))return sExtra[0];
@@ -273,12 +278,12 @@ static void TestTables(void) {
     sVars[VAR_ALTERING_CAVE_WILD_SET-0x4000]=3;
     memset(&s,0,sizeof(s));SnapshotEncounters(&s);assert(s.encCount==1&&s.enc[0].species==1);
     /* Seen by national number. */
-    sSave1.location.mapGroup=0;sSave1.location.mapNum=1;sSeen[102]=1;
+    sSave1.location.mapGroup=0;sSave1.location.mapNum=1;sSeen[102]=1;sCaught[102]=1;
     memset(&s,0,sizeof(s));SnapshotEncounters(&s);
-    assert(!s.enc[0].seen&&s.enc[1].species==2&&s.enc[1].seen&&!s.enc[2].seen);
+    assert(!s.enc[0].seen&&s.enc[1].species==2&&s.enc[1].seen&&s.enc[1].caught&&!s.enc[2].seen);
     /* Mapping precedes visibility: seeing the original does not reveal the new species. */
     sSeen[101]=1;sMapped=true;memset(&s,0,sizeof(s));SnapshotEncounters(&s);
-    assert(s.enc[0].species==7&&!s.enc[0].seen&&s.enc[0].percent==40);
+    assert(s.enc[0].species==7&&!s.enc[0].seen&&!s.enc[0].caught&&s.enc[0].percent==40);
     sSeen[107]=1;memset(&s,0,sizeof(s));SnapshotEncounters(&s);assert(s.enc[0].seen);
     sMapped=2;memset(&s,0,sizeof(s));SnapshotEncounters(&s);
     assert(s.encCount==5&&s.enc[0].species==2&&s.enc[0].percent==70);

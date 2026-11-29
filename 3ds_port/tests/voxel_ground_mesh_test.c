@@ -158,6 +158,10 @@ int main(void)
         static VoxelVertex modelsWhole[200000],modelsSliced[200000];
         static VoxelMapInstance town;
         unsigned layouts=0,seed=7;
+        /* This synthetic town has no backing map cells. Conditional models
+         * still ask for their metatile when emitted; give both passes the
+         * same harmless state rather than querying the unrelated 8x8 map. */
+        sOwnMetatile=0;
         for(unsigned id=1;id<1024 && layouts<24;++id)
         {
             VoxelBuildingCursor cursor={0,0,0};
@@ -175,6 +179,7 @@ int main(void)
             assert(!memcmp(modelsWhole,modelsSliced,whole.count*sizeof(*modelsWhole)));
         }
         assert(layouts>0);
+        sOwnMetatile=-1;
         /* A ground variant is the one drawn from the cell's own tilesets:
          * metatile 0x22B less its upper layer is one of Slateport's and
          * another of Route 111's (Mauville's tileset), and Route 111's rocks

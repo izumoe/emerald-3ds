@@ -37,6 +37,9 @@ import voxel_bridge  # noqa: E402
 import voxel_fence  # noqa: E402
 import gen_voxel_sign_masks  # noqa: E402
 import voxel_fortree  # noqa: E402
+import voxel_victory_bridge  # noqa: E402
+import voxel_victory_1f  # noqa: E402
+import voxel_victory_basements  # noqa: E402
 import voxel_props  # noqa: E402
 import voxel_relief_fixes  # noqa: E402
 import voxel_night
@@ -48,6 +51,10 @@ PORT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 # layer the model stands for, a variant of the metatile the atlas composes
 # in a slot of its own (`ground_variants`).
 OWN_GROUND = 0xFFFF
+# Explicitly empty ground for a model which supplies a complete recessed
+# floor of its own. The renderer already treats out-of-range metatiles as
+# having no ground texture; unlike OWN_GROUND this does not fall back to art.
+NO_GROUND = 0xFFFE
 MAX_VARIANTS = 160      # voxel_atlas.h VOXEL_VARIANTS
 
 
@@ -101,7 +108,10 @@ def component_specs(spec, layouts):
                         by.setdefault((cx // size, cy // size), []).append((cx, cy))
                     pieces = list(by.values())
                 for piece in pieces:
-                    out.append(piece_spec(spec, comp, entry, blocks, w, h, piece, tiles, cells))
+                    # Repeated freestanding props can touch in the map grid
+                    # without being one continuous wall or railing.
+                    run = piece if comp.get("separate") else cells
+                    out.append(piece_spec(spec, comp, entry, blocks, w, h, piece, tiles, run))
     # identical blocks: one model, placed at each
     if comp.get("block"):
         merged = {}
@@ -281,7 +291,7 @@ def kept_by_others(layout_id):
 _KEPT = {}
 
 
-def clip_to_art(model):
+def clip_to_art(model, projected_only=False):
     """Cut every triangle to its texture's rectangle (spec "clip_art"). A
     shape laid with its drawing projected (ProjDome, a card) may stand past
     the drawing; the previews read nothing there, but on the console the
@@ -293,6 +303,12 @@ def clip_to_art(model):
     # (a prop's texture carries a grown band under its drawing: the box is
     # its drawing's)
     src = (getattr(model, "spec", None) or {}).get("drawing") or model.art
+    if projected_only:
+        # Interior props can have a second, grown texture band for their
+        # floor decals. Clip only the projected shape to the original drawing,
+        # leaving those decals and their extended UVs intact.
+        _, _, width, height = model.spec["rect"]
+        src = model.art.crop((0, 0, width * 16, height * 16))
     alpha = src.getchannel("A").point(lambda a: 255 if a >= 128 else 0)
     box = alpha.getbbox()
     if box is None:
@@ -301,6 +317,9 @@ def clip_to_art(model):
     u0, v0, u1, v1 = box[0] + e, box[1] + e, box[2] - e, box[3] - e
     out = []
     for (tri, shade, tag) in model.mesh.tris:
+        if projected_only and "~proj" not in tag:
+            out.append((tri, shade, tag))
+            continue
         u = [p[3] for p in tri]
         v = [p[4] for p in tri]
         if min(u) >= u0 and min(v) >= v0 and max(u) <= u1 and max(v) <= v1:
@@ -859,18 +878,23 @@ def register_piece(piece_spec, layout, art, hidden=(), loose=False, own=None):
                     "loose": loose and (len(pixels) >= LOOSE_PIXELS or piece_spec.get("found"))})
 
 
-def place_reused(layout, ground, pit=()):
+def place_reused(layout, ground, pit=(), no_reuse=()):
     """Stand the known furniture in `layout`; returns the pixels it draws and
     the cells it covers. `ground` None: a room nobody modelled, whose every
     other pixel the placements lay flat as ground patches. `pit`: the room's
     rectangles (x0, y0, x1, y1) that draw the floor below it (a balcony's
     well): what the room below has there is not stood at this floor's level,
-    it stays drawn."""
+    it stays drawn. `no_reuse`: rectangles whose furniture is replaced by a
+    room-specific model; unlike a pit these remain on the room's floor."""
     pixels, cells = set(), set()
     painted = {cell & 0x3FF for cell in layout.blocks}
     for p, x, y, pts, exact in reuse_pieces(layout):
         if any(x0 <= u < x1 and y0 <= v < y1 for (u, v) in pts for (x0, y0, x1, y1) in pit):
             print("  reuse: %s not stood in %s at %d,%d: in its pit, the floor below"
+                  % (p["spec"]["name"], layout.id, x, y))
+            continue
+        if any(x0 <= u < x1 and y0 <= v < y1 for (u, v) in pts for (x0, y0, x1, y1) in no_reuse):
+            print("  reuse: %s not stood in %s at %d,%d: replaced by the room's own model"
                   % (p["spec"]["name"], layout.id, x, y))
             continue
         if exact:
@@ -1866,6 +1890,69 @@ def table_parts(pc, obj, plan, hem, foot, back, top_tile, voff):
     return parts
 
 
+class TextureBand:
+    """Draw a part with an identical texture in another band of its atlas."""
+
+    def __init__(self, part, offset):
+        self.part, self.offset = part, offset
+
+    def emit(self, mesh):
+        inner = vb.Mesh()
+        self.part.emit(inner)
+        for tri, shade, tag in inner.tris:
+            mesh.tri(*[(x, y, z, u, v + self.offset) for x, y, z, u, v in tri],
+                     shade=shade, tag=tag)
+
+
+def table_screen_parts(pc, obj, art, plan, hem, foot, back, top_tile, voff, origin):
+    """Raise a screen and fill the tabletop it hides, in the same model.
+
+    The second texture band contains only the replacement desktop pixels;
+    the screen keeps reading the source drawing. Combining the two parts
+    preserves reuse of the original workstation and avoids overlapping
+    independent placement masks.
+    """
+    (x0, y0, x1, y1), (sx, sy), screen_height = pc["screen"]
+    ox, oy = origin
+    x0, x1, sx = x0 - ox, x1 - ox, sx - ox
+    y0, y1, sy = y0 - oy, y1 - oy, sy - oy
+    if not (0 <= x0 < x1 <= obj.width and 0 <= y0 < y1 <= obj.height
+            and 0 <= sx < obj.width and 0 <= sy < obj.height):
+        raise ValueError(pc["name"] + ": screen or tabletop sample is outside its drawing")
+    tabletop = obj.getpixel((sx, sy))
+    if tabletop[3] < 128:
+        raise ValueError(pc["name"] + ": the tabletop sample is transparent")
+    screen = Image.new("RGBA", obj.size)
+    desk = obj.copy()
+    replaced = []
+    floor = set(pc.get("leave", ()))
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            color = obj.getpixel((x, y))
+            if color[3] < 128 or "%02x%02x%02x" % color[:3] in floor:
+                continue
+            screen.putpixel((x, y), color)
+            desk.putpixel((x, y), tabletop)
+            replaced.append((x, y))
+    box = screen.getbbox()
+    if box is None:
+        raise ValueError(pc["name"] + ": screen has no opaque pixels")
+    screen_foot = box[3]
+    band = art.height
+    expanded = Image.new("RGBA", (art.width, band * 2))
+    expanded.paste(art, (0, 0))
+    expanded.paste(art, (0, band))
+    for x, y in replaced:
+        expanded.putpixel((x, y + band), tabletop)
+    table = table_parts(pc, desk, plan, hem, foot, back, top_tile, voff)
+    table = [TextureBand(part, band) for part in table]
+    body = vb.Relief(pc["name"] + "_screen", screen, screen_height,
+                     pick_side(screen, screen_height), foot=screen_foot,
+                     solid=True, back=screen_foot - 2, proj_back=True, skirt=0)
+    table.append(vb.Lifted(body, pc["height"]))
+    return expanded, table
+
+
 def decal_cells(art, cells, origin, v_offset):
     """The cells of a piece whose floor copy (`v_offset` rows down its art)
     paints something, and the box of what it paints in each, in the cell's
@@ -2080,7 +2167,8 @@ def interior_specs(spec):
         return vart
     # the furniture an earlier room has modelled, standing here as it is:
     # its pixels are no piece's of this room's
-    reused, reused_cells = place_reused(layout, room["ground"][0], room.get("pit", ()))
+    reused, reused_cells = place_reused(layout, room["ground"][0], room.get("pit", ()),
+                                       room.get("no_reuse", ()))
     for (x, y) in reused:
         owner[y][x] = -1
     # each pixel's colour as `leave` names it
@@ -2498,7 +2586,11 @@ def interior_specs(spec):
                     tile, pixel, pal = layout.upper_source(x0 * 16 + lu, y0 * 16 + lv)
                     index = layout.tile_pixel(tile, pixel)
                     bpx[u, vv] = layout.palette(pal)[index] + (255,) if index else (0, 0, 0, 0)
-            if pc.get("flat"):
+            if pc.get("mesh_factory"):
+                # A room-specific mesh whose hidden surfaces sample known
+                # original texels rather than neighbouring floor artwork.
+                parts = pc["mesh_factory"](x0 * 16, y0 * 16)
+            elif pc.get("flat"):
                 # a block whose drawing is its plan (the dark beyond a room
                 # and its rims): its top `height` up over the whole of it,
                 # the drawing laid on it as drawn, not projected - its rim
@@ -2612,8 +2704,14 @@ def interior_specs(spec):
                     # or a row more: two pixels of depth behind it, not a plane
                     back = foot - 2
                 if k in legs_of:
-                    parts = table_parts(pc, obj, plan, legs_of[k] - y0 * 16, foot, back,
-                                        top_tile, 2 * h * 16)
+                    if pc.get("screen"):
+                        art, parts = table_screen_parts(pc, obj, art, plan,
+                                                        legs_of[k] - y0 * 16, foot, back,
+                                                        top_tile, 2 * h * 16,
+                                                        (x0 * 16, y0 * 16))
+                    else:
+                        parts = table_parts(pc, obj, plan, legs_of[k] - y0 * 16, foot, back,
+                                            top_tile, 2 * h * 16)
                 else:
                     relief = vb.Relief(pc["name"], obj, pc["height"], side, foot=foot,
                                        solid=solid, back=back, top_tile=top_tile,
@@ -2621,6 +2719,8 @@ def interior_specs(spec):
                                        against=pc.get("against") is not None,
                                        see_through=bool(pc.get("through")))
                     parts = [vb.Lifted(relief, pc.get("base", 0)) if pc.get("base") else relief]
+        if pc.get("extra_mesh_factory"):
+            parts += pc["extra_mesh_factory"](x0 * 16, y0 * 16)
         for n, wall in enumerate(pc.get("walls", ())):
             # the room's side walls: edge on to the GBA camera, so drawn
             # nowhere, and dressed with the stretch of wall `side` names;
@@ -2661,10 +2761,10 @@ def interior_specs(spec):
                                       .crop((0, h * 16, art.width, 2 * h * 16)))
             art.paste(marks, (0, h * 16))
         local, local_box = decal_cells(art, cells, (x0, y0), h * 16)
-        if local:
+        if local and not (pc.get("floor_tiles") or pc.get("empty_ground") or pc.get("keep_ground")):
             parts.append(vb.Decal(pc["name"] + "_floor", local, h * 16, boxes=local_box))
         hidden, hidden_box = decal_cells(art, cells, (x0, y0), uo)
-        if hidden:
+        if hidden and not (pc.get("floor_tiles") or pc.get("empty_ground") or pc.get("keep_ground")):
             # "~behind": at 45 degrees the piece stands over it; the room's
             # check, with every piece in place, judges it
             parts.append(vb.Decal(pc["name"] + "_under~behind", hidden, uo, lift=0.25,
@@ -2679,14 +2779,30 @@ def interior_specs(spec):
         extra = {}
         # (and a piece of a room's other drawing stands only in that room, as
         # does one that leaves all its cells to the map: no cell to find it by)
-        if pc.get("when") or pc.get("at") or room.get("draw") or owned == set():
+        if (pc.get("when") or pc.get("at") or room.get("draw") or owned == set()
+                or pc.get("floor_tiles") or pc.get("empty_ground") or pc.get("keep_ground")):
             g0 = room["ground"][0]
-            extra["placed"] = [(room["layout"], ax, ay, g0)
+            if sum(bool(pc.get(k)) for k in ("empty_ground", "floor_tiles", "keep_ground")) > 1:
+                raise ValueError("a room piece cannot have conflicting ground overrides")
+            placement_ground = (NO_GROUND if pc.get("empty_ground") else
+                                OWN_GROUND if pc.get("keep_ground") else g0)
+            extra["placed"] = [(room["layout"], ax, ay, placement_ground)
                                for (ax, ay) in [(x0, y0)] + list(pc.get("at", ()))]
-            under = floor_under(layout, pc, g0, [(ax, ay) for (_, ax, ay, _) in extra["placed"]],
-                                w, h)
-            if under:
-                extra["placed_patches"] = under
+            if not (pc.get("empty_ground") or pc.get("keep_ground")):
+                under = floor_under(layout, pc, g0, [(ax, ay) for (_, ax, ay, _) in extra["placed"]],
+                                    w, h)
+                if under:
+                    extra["placed_patches"] = under
+                if pc.get("floor_tiles"):
+                    # Exact adjacent floor artwork under a non-repeated prop.
+                    if pc.get("at"):
+                        raise ValueError('floor_tiles cannot accompany repeated placements')
+                    tiles = pc["floor_tiles"]
+                    if any(not (x0 <= cx < x1 and y0 <= cy < y1) for cx, cy in tiles):
+                        raise ValueError('floor tile outside its model')
+                    patches = [(cx - x0, cy - y0, layout.cell_image(m).convert('RGBA'))
+                               for (cx, cy), m in tiles.items()]
+                    extra.setdefault("placed_patches", {})[(x0, y0)] = patches
         if pc.get("when"):
             # its cell in its rectangle: it moves with each place it stands
             extra["when"] = (pc["when"][0] - x0, pc["when"][1] - y0, pc["when"][2])
@@ -2698,9 +2814,12 @@ def interior_specs(spec):
             extra["layout_art"] = layout
         out.append({"name": "%s_%s" % (spec["name"], pc["name"]), "layout": room["layout"],
                     "rect": (x0, y0, w, h), "ground": room["ground"], "art": art,
+                    **({"clip_projected_art": True} if pc.get("clip_projected_art") else {}),
+                    **({"reuse_only": True} if pc.get("reuse_only") else {}),
                     **({"owned": owned} if owned is not None else {}), **extra,
                     "parts": (lambda ps: (lambda: ps))(parts),
-                    "exact": [] if pc.get("flat") else [(0, 0, w * 16, h * 16)],
+                    "exact": [] if pc.get("flat") or pc.get("mesh_factory")
+                             else pc.get("exact", [(0, 0, w * 16, h * 16)]),
                     "interior": spec["name"],
                     "behind_wall": behind_wall,
                     "drawing": (_without(drawing, behind_wall | hidden_fill)
@@ -2716,6 +2835,12 @@ def interior_specs(spec):
                         "posts": [(r["u0"], legs_of[k] - y0 * 16, r["u1"], foot_row - y0 * 16)
                                   for r in plan[0] if r["kind"] == "post"]}
                        if plan else {})})
+        if pc.get("screen"):
+            # The tabletop's second texture band is a copy of the first,
+            # with a small filled-in patch beneath the screen. The lint's
+            # ownership and leg masks describe the original band.
+            band = art.height // 2
+            out[-1]["lint"]["texture_bands"] = [(band, 2 * band, band)]
         if k in variant_px:
             # `variants`: the same shape at every place it stands, each
             # textured as the room draws it there - a column with another
@@ -2999,6 +3124,9 @@ def build_models(only=None):
         if spec.get("clip_art"):
             model.spec = spec
             clip_to_art(model)
+        elif spec.get("clip_projected_art"):
+            model.spec = spec
+            clip_to_art(model, projected_only=True)
         if spec.get("live_map"):
             live = spec["live_map"]
         model.live = live_texels(spec, layout, art, live) if live else []
@@ -3012,7 +3140,10 @@ def build_models(only=None):
             # face was laid flat at the cell's middle, a notch in the cliff
             # either side of the house)
             tops = cell_heights(model)
-            model.bare = {(i, j) for (i, j) in model.owned if tops[j * w + i] <= 0}
+            eligible = set(spec.get("relief_bare_cells", model.owned))
+            if not eligible <= model.owned:
+                raise ValueError("%s: bare relief cells must belong to its rectangle" % spec["name"])
+            model.bare = {(i, j) for (i, j) in eligible if tops[j * w + i] <= 0}
             # still its own, so that the console draws the relief there
             # without the house: the cell's drawing less the quarters of its
             # upper layer the house is drawn on (bare_quarters), the rock
@@ -3034,12 +3165,25 @@ def build_models(only=None):
                 for u in range(w * 16):
                     if (u, v) not in own:
                         bpx[u, v] = (0, 0, 0, 0)
+                        # A reused workstation has a second copy of the
+                        # tabletop texture. It must lose the old room's
+                        # floor marks in that band as well.
+                        for start, end, offset in spec.get("lint", {}).get("texture_bands", ()):
+                            if start <= v + offset < end:
+                                bpx[u, v + offset] = (0, 0, 0, 0)
             twin = vb.Model(bare["name"], bare_art, [pt for pt in parts if not (
                 isinstance(pt, vb.Decal) and pt.name.endswith("_floor"))],
                 (w, h), spec["ground"][0])
             twin.owned, twin.spec, twin.layout = model.owned, bare, layout
             twin.own = set(spec["own"])
             models.append(twin)
+    if not only or 'victory_b1f_bridge'.startswith(only):
+        models.append(voxel_victory_bridge.build_model())
+    if not only or 'victory_1f_bridge'.startswith(only) or only.startswith('victory_1f_bridge'):
+        models.extend(voxel_victory_1f.build_models(only))
+    if not only or only.startswith('victory_b1f_east') or only.startswith('victory_b2f') \
+            or 'victory_b1f_east_bridge'.startswith(only) or 'victory_b2f_bridge'.startswith(only):
+        models.extend(voxel_victory_basements.build_models(only))
     return models
 
 
@@ -3428,7 +3572,7 @@ def report_grounds(models, found):
         for (X, Y), k in sorted(owner.items()):
             _, index, px, py, ground, cells, _ = recs[k]
             m = models[index]
-            if ground == OWN_GROUND or not (0 <= X < art.w and 0 <= Y < art.h):
+            if ground in (OWN_GROUND, NO_GROUND) or not (0 <= X < art.w and 0 <= Y < art.h):
                 continue
             if (X - px, Y - py) in _cell_grounds(m, name, px, py):
                 continue    # a ground of the spec's choosing, whole
@@ -3504,6 +3648,8 @@ def find_placements(model, layouts_json):
     for index, entry in enumerate(layouts_json):
         if model.spec.get("bare"):
             break       # it stands only where reuse_pieces found it
+        if model.spec.get("reuse_only") and entry["id"] == ref.id:
+            continue    # another model covers it at its source location
         if entry.get("primary_tileset") != ref.primary:
             continue
         # An object of free shape (a hedge run) stands only where it was
@@ -4361,6 +4507,8 @@ def export(models, path):
       pageModels  x 8:  u16 model, page; i16 ox, oy (pixels)
       placements  x 16: u16 layout, pageModel, x, y, ground, extraCount;
                         u32 extraFirst (ground patches, uv in page pixels)
+                        ground 0xfffe leaves the cell open for a recessed
+                        model; 0xffff keeps the map's own ground drawing
       heightBytes, padding to 2, u16 footprint per height byte (a mask's
       index, 0xFFFF for a box), masks x 32 (16 u16 rows, bit x of row z: the
       solid stands over that pixel of the cell), u8 quarters per height
@@ -4368,8 +4516,9 @@ def export(models, path):
       model stands for; 0 for none), padding to 2, variants x 6 (u16
       layout, metatile; u8 quarters, 0: a metatile of the tileset that
       layout draws it from, less those quarters - see ground_variants),
-      decks x 8 (u16 layout; u8 x, y, top, bottom, elevation, 0: a bridge's
-      deck over that cell, where walkers stand - see voxel_bridge.decks),
+      decks x 8 (u16 layout; u8 x, y, top, bottom, elevation, flags: a bridge's
+      deck over that cell, where walkers stand - see voxel_bridge.decks;
+      flags bit 1 treats the height bytes as signed),
       conditions x 6 (u16 placement, metatile; u8 x, y: the placement
       stands only while that cell of its rectangle holds that metatile - a
       room piece's `when`), padding to 4,
@@ -4557,9 +4706,44 @@ def export(models, path):
         raise SystemExit("%d texture pages: the console knows %d" % (len(pages), CONSOLE_PAGES))
     variants = ground_variants(models, layouts_json)
     index_of = {e.get("id"): k + 1 for k, e in enumerate(layouts_json)}
-    decks = sorted((index_of[lid], y, x, top, bottom, gate)
-                   for (lid, x, y, top, bottom, gate) in
-                   voxel_bridge.deck_table() + voxel_fortree.deck_table() + specs.mossdeep_gym_decks())
+    deck_rows = voxel_bridge.deck_table() + voxel_fortree.deck_table() + specs.mossdeep_gym_decks()
+    if any(m.name.startswith('mossdeep_city_stevens_house_table') for m in models):
+        deck_rows += specs.steven_house_decks()
+    if any(m.name.startswith('lilycove_contest_room_block_stage') for m in models):
+        deck_rows += specs.lilycove_stage_decks()
+    if any(m.name == 'aqua_hideout_b1f_side_sofa' for m in models):
+        deck_rows += specs.aqua_sofa_decks()
+    chair_layouts = {m.spec['layout'] for m in models if '_office_chair_' in m.name}
+    deck_rows += [r for r in specs.institute_chair_decks() if r[0] in chair_layouts]
+    flight_layouts = {m.spec['layout'] for m in models
+                      if m.name.endswith('_stairwell_flight')}
+    deck_rows += [r for r in specs.interior_warp_decks() if r[0] in flight_layouts]
+    if any(m.name == 'victory_b1f_bridge' for m in models):
+        deck_rows += voxel_victory_bridge.deck_table()
+    victory_1f_names = {m.name for m in models if m.name.startswith('victory_1f_bridge_')}
+    if victory_1f_names:
+        deck_rows += voxel_victory_1f.deck_table(victory_1f_names)
+    victory_basement_names = {m.name for m in models if m.name.startswith(('victory_b1f_east_bridge_',
+                                                                           'victory_b2f_bridge_'))}
+    if victory_basement_names:
+        deck_rows += voxel_victory_basements.deck_table(victory_basement_names)
+    decks = []
+    for row in deck_rows:
+        if len(row) not in (6, 7):
+            raise ValueError('deck record must have six fields plus optional flags')
+        lid, x, y, top, bottom, gate = row[:6]
+        flags = row[6] if len(row) == 7 else 0
+        if flags & ~3:
+            raise ValueError('unsupported deck flags: %r' % flags)
+        if flags & 2:
+            if not (-128 <= top <= 127 and -128 <= bottom <= 127):
+                raise ValueError('signed deck height out of range')
+        elif not (0 <= top <= 255 and 0 <= bottom <= 255):
+            raise ValueError('deck height out of range')
+        decks.append((index_of[lid], y, x, top & 255, bottom & 255, gate, flags))
+    decks.sort()
+    if len({row[:3] for row in decks}) != len(decks):
+        raise ValueError('more than one deck record for a map cell')
     head = MAGIC + struct.pack("<HHHHHHIHHHH", len(pages), len(models), len(page_models),
                                len(placements), len(heights), len(masks), nverts,
                                len(variants), len(decks), len(conditions), 0)
@@ -4581,8 +4765,8 @@ def export(models, path):
         body += bytes(1)
     for (lid, m, q) in variants:
         body += struct.pack("<HHBB", lid, m, q, 0)
-    for (lid, y, x, top, bottom, gate) in decks:
-        body += struct.pack("<HBBBBBB", lid, x, y, top, bottom, gate, 0)
+    for (lid, y, x, top, bottom, gate, flags) in decks:
+        body += struct.pack("<HBBBBBB", lid, x, y, top, bottom, gate, flags)
     for (k, metatile, x, y) in conditions:
         body += struct.pack("<HHBB", k, metatile, x, y)
     table_size = 8 * len(pages)
@@ -4658,7 +4842,7 @@ def town_preview(models, layout_id, out_dir):
             for j in range(h):
                 for i in range(w):
                     if ground != OWN_GROUND and (i, j) in m.owned:
-                        override[(px + i, py + j)] = ground     # a prop keeps each cell's own
+                        override[(px + i, py + j)] = None if ground == NO_GROUND else ground
             for (i, j, patch) in placement_patches(m, layout_id, {layout_id: layout}, px, py, odd):
                 q = [(px + i, 0.01, py + j, 0, 0), (px + i + 1, 0.01, py + j, 16, 0),
                      (px + i + 1, 0.01, py + j + 1, 16, 16), (px + i, 0.01, py + j + 1, 0, 16)]
@@ -4706,7 +4890,12 @@ def room_check(models, layout_id, out_dir, draw=None, suffix=""):
                         in placement_patches(m, layout_id, {layout_id: layout}, px, py, odd)]
     for y in range(layout.h):
         for x in range(layout.w):
-            img = layout.cell_image(covered.get((x, y), layout.metatile(x, y)))
+            ground = covered.get((x, y), layout.metatile(x, y))
+            if ground == NO_GROUND:
+                continue
+            if ground == OWN_GROUND:
+                ground = layout.metatile(x, y)
+            img = layout.cell_image(ground)
             q = [(x * 16, 0, y * 16, 0, 0), (x * 16 + 16, 0, y * 16, 16, 0),
                  (x * 16 + 16, 0, y * 16 + 16, 16, 16), (x * 16, 0, y * 16 + 16, 0, 16)]
             for tri in ((q[0], q[1], q[2]), (q[0], q[2], q[3])):
@@ -4773,6 +4962,15 @@ def verify(models, out, complete=True):
     not built a stale one."""
     failed = False
     for model in models:
+        if model.spec.get('physical_bridge'):
+            # This deck deliberately stands over its original map footprint,
+            # so a 45-degree pixel-for-pixel drawing proof cannot apply.
+            errors = voxel_victory_bridge.validate_model(model)
+            print('%-22s %4d tris  physical bridge: %s'
+                  % (model.name, model.triangle_count(), 'PASS' if not errors else ', '.join(errors)))
+            if errors:
+                failed = True
+            continue
         judged = model
         if getattr(model, "own", None) is not None:
             # a bare piece: its own pixels, without its room's floor marks
@@ -4968,7 +5166,7 @@ def interior_lint(models, rooms, out, complete=True):
     for lid in rooms:
         for m in models:
             lint = m.spec.get("lint")
-            if (m.spec["layout"] != lid or not lint or lint["kind"] == "shell"
+            if (m.spec["layout"] != lid or not lint or lint["kind"] == "shell" or m.spec.get("reuse_only")
                     or m.name.endswith("_bare")):
                 continue
             linted.add(m.name)

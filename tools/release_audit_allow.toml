@@ -12,6 +12,16 @@ paths = [
     # The mountains' relief marked by hand in the voxel editor: JSON of cell
     # levels and shapes, the port's own data.
     "3ds_port/assets/voxel/relief_fixes.json",
+    # Captured review sheets and animated terrain comparisons, linked from the
+    # modelling notes. These are documentation renders, not runtime game data.
+    "3ds_port/docs/images/bridge-review/victory-remaining-spans.png",
+    "3ds_port/docs/images/story-geometry-review/story-geometry-contact.png",
+    "3ds_port/docs/images/victory-road-manual/basement-sweep.gif",
+    "3ds_port/docs/images/victory-road-manual/basement-two-tile-sweep.gif",
+    "3ds_port/docs/images/victory-road-manual/entrance-sweep.gif",
+    "3ds_port/docs/images/workstation-review/workstations-before-after.png",
+    "3ds_port/experiments/victory_road_levels/bridge-model-turn.gif",
+    "3ds_port/experiments/victory_road_levels/curve-pass-turn.gif",
     # the same file as the builders' voxel generators read it
     "Emerald3DS-v*-Windows/payload/voxelgen/assets/voxel/relief_fixes.json",
     "payload/voxelgen/assets/voxel/relief_fixes.json",
@@ -59,6 +69,15 @@ paths = [
 "3ds_port/assets/artwork/icon.png" = "HOME Menu icon of the forwarder CIA, made by the Emerald 3DS author"
 "3ds_port/assets/artwork/banner.png" = "HOME Menu banner of the forwarder CIA, made by the Emerald 3DS author"
 "3ds_port/assets/artwork/banner-sound.wav" = "HOME Menu banner jingle of the forwarder CIA, made by the Emerald 3DS author"
+"3ds_port/assets/artwork/banner-short.wav" = "shortened excerpt of the existing original banner-sound.wav jingle for the fork's HOME Menu banner"
+"3ds_port/assets/artwork/sky-pillar-v11.blend" = "original voxel dragon and Sky Pillar artwork supplied by the fork maintainer for the HOME Menu banner"
+"3ds_port/assets/artwork/sky-pillar-v11-centered.glb" = "reframed export of the maintainer-supplied voxel banner artwork"
+"3ds_port/assets/artwork/sky-pillar-v11.cgfx" = "3DS banner conversion of the maintainer-supplied voxel artwork, with the reviewed surface and lighting corrections"
+"3ds_port/docs/images/*.png" = "engine and emulator review captures illustrating this fork's geometry changes; depicted Pokemon graphics remain Nintendo / Game Freak / Creatures artwork"
+"3ds_port/docs/images/*.gif" = "animated engine review captures illustrating this fork's geometry changes; depicted Pokemon graphics remain Nintendo / Game Freak / Creatures artwork"
+"3ds_port/experiments/victory_road_levels/*.png" = "engine comparison captures for the Victory Road terrain experiments; depicted Pokemon graphics remain Nintendo / Game Freak / Creatures artwork"
+"3ds_port/experiments/victory_road_levels/*.gif" = "animated engine comparison captures for the Victory Road terrain experiments; depicted Pokemon graphics remain Nintendo / Game Freak / Creatures artwork"
+"3ds_port/experiments/victory_road_manual/*.png" = "engine review captures for the manual Victory Road terrain experiments; depicted Pokemon graphics remain Nintendo / Game Freak / Creatures artwork"
 "3ds_port/assets/artwork/logo.png" = "developer logo shown under the title screen, made by the Emerald 3DS author"
 "3ds_port/assets/artwork/bottom/shoe_off.png" = "bottom screen RUN button icon, original pixel art by the Emerald 3DS author"
 "3ds_port/assets/artwork/bottom/shoe_on.png" = "bottom screen RUN button icon (on), original pixel art by the Emerald 3DS author"

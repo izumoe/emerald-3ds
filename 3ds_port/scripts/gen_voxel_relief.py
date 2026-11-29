@@ -4333,6 +4333,24 @@ def main():
         # the hand corrections (assets/voxel/relief_fixes.json) over the drawing's
         if not os.environ.get("VOXEL_RELIEF_NO_FIXES"):
             voxel_relief_fixes.apply_file(args.output)
+            import voxel_victory_bridge
+            voxel_victory_bridge.apply_relief_file(args.output)
+            import voxel_victory_1f
+            voxel_victory_1f.apply_relief_file(args.output, lids if args.layouts else None)
+            import voxel_victory_basements
+            voxel_victory_basements.apply_relief_file(args.output, lids if args.layouts else None)
+            import voxel_landmark_stairs
+            voxel_landmark_stairs.apply_relief_file(args.output, lids if args.layouts else None)
+            import voxel_pyre_relief
+            voxel_pyre_relief.apply_relief_file(args.output, lids if args.layouts else None)
+            import voxel_pyre_summit
+            voxel_pyre_summit.apply_relief_file(args.output, lids if args.layouts else None)
+            import voxel_sky_pillar_summit
+            voxel_sky_pillar_summit.apply_relief_file(args.output, lids if args.layouts else None)
+            import voxel_mt_chimney
+            voxel_mt_chimney.apply_relief_file(args.output, lids if args.layouts else None)
+            import voxel_pyre_climb
+            voxel_pyre_climb.apply_relief_file(args.output, lids if args.layouts else None)
 
 
 if __name__ == "__main__":

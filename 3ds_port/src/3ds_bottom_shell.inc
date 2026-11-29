@@ -295,6 +295,11 @@ static void DrawHeaderY(const ViewState *s)
         if (slot >= 0)
             IconCentred(sItemIcons[slot].tiles, 3, 2 * (HEAD_Y_X + 16), 2 * oy + HEAD_H, sItemIcons[slot].pal.c, FALSE);
         AddHit(0, HEAD_Y - 2, HEAD_Y_X + HEAD_Y_W + 1, HEAD_H + 4, HIT_COLUMN + COL_Y);
+        {
+            u16 items[4];
+            if (FavoriteItems(items) > 1)
+                TextIn(Ascii("+"), HEAD_Y_X + HEAD_Y_W - 9, oy + HEAD_H - 12, 8, 10, &sSmall, 'c', STYLE_WHITE, 0);
+        }
     }
     ClipPush(saved, 0, HEAD_Y - 3, 13, HEAD_Y + 8);
     if (available)

@@ -1,0 +1,140 @@
+--- a/data/maps/MauvilleCity_Gym/scripts.inc
++++ b/data/maps/MauvilleCity_Gym/scripts.inc
+@@ -87,10 +87,17 @@
+     @ Wattson's challenge gets a brisk push instead of another slow arc.
+     camera_focus 1, 90
+     camera_orbit 480, 50, -8, 55
++    msgbox MauvilleCity_Gym_Text_WattsonIntro_CameraSetup, MSGBOX_DEFAULT
++    @ Wattson reacts to the player and turns the joke into a challenge.
++    camera_orbit 180, 50, -10, 35
+     camera_reveal MAP_MAUVILLE_CITY_GYM, LOCALID_PLAYER, 1, 55, -4, 35
+ MauvilleCity_Gym_CameraOriginalWattson:
+ #endif
++#ifdef PORT_BRIDGE
++	trainerbattle_single TRAINER_WATTSON_1, MauvilleCity_Gym_Text_WattsonIntro_CameraTurn, MauvilleCity_Gym_Text_WattsonDefeat, MauvilleCity_Gym_EventScript_WattsonDefeated, NO_MUSIC
++#else
+ 	trainerbattle_single TRAINER_WATTSON_1, MauvilleCity_Gym_Text_WattsonIntro, MauvilleCity_Gym_Text_WattsonDefeat, MauvilleCity_Gym_EventScript_WattsonDefeated, NO_MUSIC
++#endif
+ 	specialvar VAR_RESULT, ShouldTryRematchBattle
+ 	goto_if_eq VAR_RESULT, TRUE, MauvilleCity_Gym_EventScript_WattsonRematch
+ 	goto_if_unset FLAG_RECEIVED_TM_SHOCK_WAVE, MauvilleCity_Gym_EventScript_GiveShockWave2
+@@ -361,6 +368,23 @@
+ 	.string "Then, I, WATTSON, the LEADER of\n"
+ 	.string "MAUVILLE GYM, shall electrify you!$"
+ 
++#ifdef PORT_BRIDGE
++MauvilleCity_Gym_Text_WattsonIntro_CameraSetup:
++	.string "I've given up on my plans to convert\n"
++	.string "the city, I have.\p"
++	.string "And so, I put my time into making\n"
++	.string "door traps in my GYM.\p"
++	.string "Oh? Now, what are you doing here?\p"
++	.string "What's that? You say you've gotten\n"
++	.string "past all my rigged doors?$"
++
++MauvilleCity_Gym_Text_WattsonIntro_CameraTurn:
++	.string "Wahahahah!\n"
++	.string "Now, that is amusing!\p"
++	.string "Then, I, WATTSON, the LEADER of\n"
++	.string "MAUVILLE GYM, shall electrify you!$"
++#endif
++
+ MauvilleCity_Gym_Text_WattsonDefeat:
+ 	.string "Wahahahah!\n"
+ 	.string "Fine, I lost!\p"
+--- a/data/maps/SootopolisCity_Gym_1F/scripts.inc
++++ b/data/maps/SootopolisCity_Gym_1F/scripts.inc
+@@ -92,10 +92,17 @@
+     @ Hold a composed challenge instead of repeating the gym drift.
+     camera_focus 1, 120
+     camera_orbit 600, 50, -8, 55
++    msgbox SootopolisCity_Gym_1F_Text_JuanIntro_CameraSetup, MSGBOX_DEFAULT
++    @ Juan ends his backstory and invites the match.
++    camera_orbit 240, 50, -10, 35
+     camera_reveal MAP_SOOTOPOLIS_CITY_GYM_1F, LOCALID_PLAYER, 1, 55, -4, 35
+ SootopolisGym_CameraOriginalJuan:
+ #endif
++#ifdef PORT_BRIDGE
++	trainerbattle_single TRAINER_JUAN_1, SootopolisCity_Gym_1F_Text_JuanIntro_CameraTurn, SootopolisCity_Gym_1F_Text_JuanDefeat, SootopolisCity_Gym_1F_EventScript_JuanDefeated, NO_MUSIC
++#else
+ 	trainerbattle_single TRAINER_JUAN_1, SootopolisCity_Gym_1F_Text_JuanIntro, SootopolisCity_Gym_1F_Text_JuanDefeat, SootopolisCity_Gym_1F_EventScript_JuanDefeated, NO_MUSIC
++#endif
+ 	specialvar VAR_RESULT, ShouldTryRematchBattle
+ 	goto_if_eq VAR_RESULT, TRUE, SootopolisCity_Gym_1F_EventScript_JuanRematch
+ 	goto_if_unset FLAG_RECEIVED_TM_WATER_PULSE, SootopolisCity_Gym_1F_EventScript_GiveWaterPulse2
+@@ -228,6 +235,29 @@
+ 	.string "A grand illusion of water sculpted\n"
+ 	.string "by POKéMON and myself!$"
+ 
++#ifdef PORT_BRIDGE
++SootopolisCity_Gym_1F_Text_JuanIntro_CameraSetup:
++	.string "Let me ask you.\n"
++	.string "Did you know?\l"
++	.string "Ah, I should not be so coy.\p"
++	.string "It was I who taught WALLACE everything\n"
++	.string "there is to know about POKéMON.\p"
++	.string "Once, I had given up my position as\n"
++	.string "the GYM LEADER.\p"
++	.string "In my place, I had entrusted WALLACE\n"
++	.string "with the GYM.\p"
++	.string "However, a compelling reason arose for\n"
++	.string "me to make a comeback.$"
++
++SootopolisCity_Gym_1F_Text_JuanIntro_CameraTurn:
++	.string "Ah, but enough chatter.\n"
++	.string "Let us begin our match, shall we?\p"
++	.string "Please, you shall bear witness to\n"
++	.string "our artistry.\p"
++	.string "A grand illusion of water sculpted\n"
++	.string "by POKéMON and myself!$"
++#endif
++
+ /* NOTE: This defeat text actually causes a buffer overflow. It's about 50 bytes too long for*/
+ /* the gDisplayedStringBattle buffer that it's put into, and it stomps all over the gBattleTextBuffs*/
+ /* after, as well as the otherwise unused array after that. One wonders if that's the reason for*/
+--- a/data/maps/LavaridgeTown_Gym_1F/scripts.inc
++++ b/data/maps/LavaridgeTown_Gym_1F/scripts.inc
+@@ -56,10 +56,17 @@
+     waitcamera
+     @ A long, subtle move plays under the original challenge text.
+     camera_orbit 1320, 55, -4, 125
++    msgbox LavaridgeTown_Gym_1F_Text_FlanneryIntro_CameraSetup, MSGBOX_DEFAULT
++    @ Flannery gathers confidence for her final challenge.
++    camera_orbit 210, 50, -8, 150
+     camera_reveal MAP_LAVARIDGE_TOWN_GYM_1F, LOCALID_PLAYER, 1, 55, -4, -55
+ LavaridgeTown_Gym_1F_CameraOriginalFlannery:
+ #endif
++#ifdef PORT_BRIDGE
++	trainerbattle_single TRAINER_FLANNERY_1, LavaridgeTown_Gym_1F_Text_FlanneryIntro_CameraTurn, LavaridgeTown_Gym_1F_Text_FlanneryDefeat, LavaridgeTown_Gym_1F_EventScript_FlanneryDefeated, NO_MUSIC
++#else
+ 	trainerbattle_single TRAINER_FLANNERY_1, LavaridgeTown_Gym_1F_Text_FlanneryIntro, LavaridgeTown_Gym_1F_Text_FlanneryDefeat, LavaridgeTown_Gym_1F_EventScript_FlanneryDefeated, NO_MUSIC
++#endif
+ 	specialvar VAR_RESULT, ShouldTryRematchBattle
+ 	goto_if_eq VAR_RESULT, TRUE, LavaridgeTown_Gym_1F_EventScript_FlanneryRematch
+ 	goto_if_unset FLAG_RECEIVED_TM_OVERHEAT, LavaridgeTown_Gym_1F_EventScript_GiveOverheat2
+@@ -328,6 +335,25 @@
+ 	.string "father, I shall, uh…demonstrate the\l"
+ 	.string "hot moves we have honed on this land!$"
+ 
++#ifdef PORT_BRIDGE
++LavaridgeTown_Gym_1F_Text_FlanneryIntro_CameraSetup:
++	.string "Welcome… No, wait.\p"
++	.string "Puny TRAINER, how good to see you've\n"
++	.string "made it here!\p"
++	.string "I have been entrusted with the…\n"
++	.string "No, wait.\p"
++	.string "I am FLANNERY, and I'm the GYM\n"
++	.string "LEADER here!\p"
++	.string "Uh…\n"
++	.string "Dare not underestimate me, though\l"
++	.string "I have been LEADER only a short time!$"
++
++LavaridgeTown_Gym_1F_Text_FlanneryIntro_CameraTurn:
++	.string "With skills inherited from my grand-\n"
++	.string "father, I shall, uh…demonstrate the\l"
++	.string "hot moves we have honed on this land!$"
++#endif
++
+ LavaridgeTown_Gym_1F_Text_FlanneryDefeat:
+ 	.string "Oh…\n"
+ 	.string "I guess I was trying too hard…\p"
