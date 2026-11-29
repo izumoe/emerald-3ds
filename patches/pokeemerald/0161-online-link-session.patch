@@ -1,0 +1,406 @@
+Emerald 3DS changes to pret/pokeemerald: online battle session entry
+
+--- a/data/scripts/cable_club.inc
++++ b/data/scripts/cable_club.inc
+@@ -981,6 +981,8 @@
+ @ players in the same session find each other through the wireless features.
+ @ See src/local_session.c. VAR_0x800A: the counter (LOCAL_KIND_*).
+ CableClub_EventScript_LocalSession::
++	specialvar VAR_RESULT, LocalSession_UseNearby
++	goto_if_eq VAR_RESULT, FALSE, CableClub_EventScript_LocalSessionEnd
+ 	specialvar VAR_RESULT, LocalSession_IsEnabled
+ 	goto_if_eq VAR_RESULT, FALSE, CableClub_EventScript_LocalSessionEnd
+ 	specialvar VAR_RESULT, LocalSession_Start
+@@ -990,6 +992,7 @@
+ 	special LocalSession_Wait
+ 	waitstate
+ 	goto_if_eq VAR_RESULT, LOCAL_SESSION_IN, CableClub_EventScript_LocalSessionEnd
++	goto_if_eq VAR_RESULT, LOCAL_SESSION_NONE, CableClub_EventScript_LocalSessionEnd
+ 	goto_if_eq VAR_RESULT, LOCAL_SESSION_OTHER_BUILD, CableClub_EventScript_LocalOtherBuild
+ 	msgbox CableClub_Text_LocalFailed, MSGBOX_DEFAULT
+ CableClub_EventScript_LocalSessionEnd::
+@@ -1073,11 +1076,6 @@
+ 	goto_if_unset FLAG_SYS_POKEDEX_GET, CableClub_EventScript_WirelessClubAdjustements
+ 	specialvar VAR_RESULT, IsBadEggInParty
+ 	goto_if_eq VAR_RESULT, TRUE, CableClub_EventScript_AbortLinkPlayerHasBadEgg
+-	setvar VAR_0x800A, LOCAL_KIND_DIRECT_CORNER
+-	call CableClub_EventScript_LocalSession
+-	@ No way in without a session (when local wireless is set up).
+-	specialvar VAR_RESULT, LocalSession_CanEnter
+-	goto_if_eq VAR_RESULT, FALSE, CableClub_EventScript_AbortLink
+ 	specialvar VAR_RESULT, IsWirelessAdapterConnected
+ 	goto_if_eq VAR_RESULT, FALSE, CableClub_EventScript_WelcomeToCableClub
+ 	message CableClub_Text_WelcomeWhichDirectCornerRoom
+@@ -1201,8 +1199,19 @@
+ 	end
+ 
+ CableClub_EventScript_SaveAndChooseLinkLeader::
++#ifdef PORT_BRIDGE
++	switch VAR_0x8004
++	case LINK_GROUP_SINGLE_BATTLE, CableClub_EventScript_ChooseBattleConnection
++	case LINK_GROUP_DOUBLE_BATTLE, CableClub_EventScript_ChooseBattleConnection
++	goto CableClub_EventScript_NearbyDirectSession
++#endif
++CableClub_EventScript_SaveAndChooseLinkLeaderReady::
+ 	call Common_EventScript_SaveGame
+ 	goto_if_eq VAR_RESULT, 0, CableClub_EventScript_AbortLink
++#ifdef PORT_BRIDGE
++	specialvar VAR_RESULT, LocalSession_IsOnline
++	goto_if_eq VAR_RESULT, TRUE, CableClub_EventScript_OnlineBattleRole
++#endif
+ 	switch VAR_0x8004
+ 	case LINK_GROUP_TRADE, CableClub_EventScript_ChooseLinkLeaderFrom2
+ 	case LINK_GROUP_SINGLE_BATTLE, CableClub_EventScript_ChooseLinkLeaderFrom2
+@@ -1211,6 +1220,111 @@
+ 	case LINK_GROUP_BERRY_CRUSH, CableClub_EventScript_ChooseLinkLeader
+ 	case LINK_GROUP_RECORD_CORNER, CableClub_EventScript_ChooseLinkLeader
+ 	end
++
++#ifdef PORT_BRIDGE
++@ Only the two-player battle selections can reach the Online choices. The
++@ original trade, multi-battle, record and minigame paths remain Nearby.
++CableClub_EventScript_ChooseBattleConnection::
++	message CableClub_Text_BattleConnection
++	waitmessage
++	multichoice 0, 0, MULTI_PORT_BATTLE_CONNECTION, FALSE
++	switch VAR_RESULT
++	case 0, CableClub_EventScript_NearbyDirectSession
++	case 1, CableClub_EventScript_ChooseOnlineRoom
++	goto CableClub_EventScript_AbortLink
++	end
++
++CableClub_EventScript_NearbyDirectSession::
++	setvar VAR_0x800A, LOCAL_KIND_DIRECT_CORNER
++	call CableClub_EventScript_LocalSession
++	specialvar VAR_RESULT, LocalSession_CanEnter
++	goto_if_eq VAR_RESULT, FALSE, CableClub_EventScript_AbortLink
++	goto CableClub_EventScript_SaveAndChooseLinkLeaderReady
++	end
++
++CableClub_EventScript_ChooseOnlineRoom::
++	message CableClub_Text_OnlineRoomChoice
++	waitmessage
++	multichoice 0, 0, MULTI_PORT_ONLINE_ROOM, FALSE
++	switch VAR_RESULT
++	case 0, CableClub_EventScript_CreateOnlineRoom
++	case 1, CableClub_EventScript_JoinOnlineRoom
++	goto CableClub_EventScript_AbortLink
++	end
++
++CableClub_EventScript_CreateOnlineRoom::
++	specialvar VAR_RESULT, LocalSession_OnlineCreate
++	goto_if_ne VAR_RESULT, TRUE, CableClub_EventScript_OnlineRoomFailed
++	goto CableClub_EventScript_ConnectOnlineRoom
++	end
++
++CableClub_EventScript_JoinOnlineRoom::
++	closemessage
++	specialvar VAR_RESULT, LocalSession_OnlineJoin
++	goto_if_eq VAR_RESULT, 0, CableClub_EventScript_AbortLink
++	goto_if_ne VAR_RESULT, TRUE, CableClub_EventScript_OnlineRoomFailed
++	goto CableClub_EventScript_ConnectOnlineRoom
++	end
++
++CableClub_EventScript_ConnectOnlineRoom::
++	setvar VAR_0x800A, LOCAL_KIND_DIRECT_CORNER
++	specialvar VAR_RESULT, LocalSession_Start
++	goto_if_eq VAR_RESULT, TRUE, CableClub_EventScript_OnlineRoomReady
++	message CableClub_Text_OnlineConnecting
++	waitmessage
++	special LocalSession_Wait
++	waitstate
++	goto_if_eq VAR_RESULT, LOCAL_SESSION_NONE, CableClub_EventScript_AbortLink
++	goto_if_ne VAR_RESULT, LOCAL_SESSION_IN, CableClub_EventScript_OnlineRoomFailed
++CableClub_EventScript_OnlineRoomReady::
++	special LocalSession_CopyOnlineRoomCode
++	specialvar VAR_RESULT, LocalSession_OnlineIsHost
++	goto_if_eq VAR_RESULT, TRUE, CableClub_EventScript_OnlineRoomCreated
++	msgbox CableClub_Text_OnlineRoomJoined, MSGBOX_DEFAULT
++	goto CableClub_EventScript_SaveAndChooseLinkLeaderReady
++	end
++
++CableClub_EventScript_OnlineRoomCreated::
++	msgbox CableClub_Text_OnlineRoomCreated, MSGBOX_DEFAULT
++	goto CableClub_EventScript_SaveAndChooseLinkLeaderReady
++	end
++
++CableClub_EventScript_OnlineBattleRole::
++	specialvar VAR_RESULT, LocalSession_OnlineIsHost
++	goto_if_eq VAR_RESULT, TRUE, CableClub_EventScript_TryLeadGroup2Players
++	goto CableClub_EventScript_TryJoinGroup2Players
++	end
++
++CableClub_EventScript_OnlineRoomFailed::
++	special LocalSession_CopyOnlineError
++	msgbox CableClub_Text_OnlineRoomFailed, MSGBOX_DEFAULT
++	special LocalSession_Leave
++	goto CableClub_EventScript_AbortLink
++	end
++
++CableClub_Text_BattleConnection:
++	.string "How would you like to connect?$"
++
++CableClub_Text_OnlineRoomChoice:
++	.string "Create a room, or join your partner?$"
++
++CableClub_Text_OnlineConnecting:
++	.string "Connecting to the online room…\n"
++	.string "B: CANCEL$"
++
++CableClub_Text_OnlineRoomCreated:
++	.string "Your room code is {STR_VAR_1}.\p"
++	.string "Share it with your partner,\n"
++	.string "then continue to the battle.$"
++
++CableClub_Text_OnlineRoomJoined:
++	.string "Joined room {STR_VAR_1}.\p"
++	.string "Continue when your partner is ready.$"
++
++CableClub_Text_OnlineRoomFailed:
++	.string "Couldn't open the online room.\p"
++	.string "{STR_VAR_1}$"
++#endif
+ 
+ CableClub_EventScript_ChooseLinkLeaderFrom2::
+ 	message CableClub_Text_ChooseGroupLeaderOfTwo
+--- a/src/local_session.c
++++ b/src/local_session.c
+@@ -16,8 +16,12 @@
+ #include "constants/local_link.h"
+ #include "3ds_local.h"
+ #include "local_link.h"
+-
+-#define WAIT_FRAMES (60 * 10) // looking takes 2-3 seconds; give up after this
++#include "string_util.h"
++#include "constants/characters.h"
++#include "3ds_online_ui.h"
++
++#define WAIT_LOCAL_MS 10000
++#define WAIT_ONLINE_MS 30000
+ #define LEAVE_FRAMES 30       // free to walk around this long: left the session
+ 
+ // The counter the script is at (VAR_0x800A, LOCAL_KIND_*).
+@@ -49,6 +53,10 @@
+     u8 state = LocalLink_GetSession();
+     u8 kind = LocalLink_GetSessionKind();
+ 
++    // These legacy gates protect the original nearby-only activities. Online
++    // two-player battles have a separate entry after selecting their mode.
++    if (LocalLink_IsOnline())
++        return FALSE;
+     if (state == LOCAL_SESSION_OFF)
+         return TRUE;
+     return state == LOCAL_SESSION_IN && (kind == LOCAL_KIND_ANY || kind == CounterKind());
+@@ -59,16 +67,113 @@
+     LocalLink_LeaveSession();
+ }
+ 
+-#define tFrames data[0]
++// All original session scripts select Nearby explicitly. Refusing a busy
++// backend switch keeps an old online room from exposing other activities.
++u16 LocalSession_UseNearby(void)
++{
++    return LocalLink_SetOnline(FALSE);
++}
++
++u16 LocalSession_IsOnline(void)
++{
++    return LocalLink_IsOnline();
++}
++
++u16 LocalSession_OnlineCreate(void)
++{
++    return LocalLink_ConfigureOnline(0, NULL, 0) ? TRUE : 2;
++}
++
++u16 LocalSession_OnlineJoin(void)
++{
++    char code[9];
++    if (!CtrOnlineUi_ReadRoomCode(code))
++        return FALSE;
++    return LocalLink_ConfigureOnline(1, code, 0) ? TRUE : 2;
++}
++
++u16 LocalSession_OnlineIsHost(void)
++{
++    return LocalLink_IsOnline() && LocalLink_GetSession() == LOCAL_SESSION_IN
++        && LocalLink_MyId() == 1;
++}
++
++static u8 OnlineAsciiChar(unsigned char c)
++{
++    if (c >= 'A' && c <= 'Z')
++        return CHAR_A + c - 'A';
++    if (c >= 'a' && c <= 'z')
++        return CHAR_a + c - 'a';
++    if (c >= '0' && c <= '9')
++        return CHAR_0 + c - '0';
++    if (c == ' ') return CHAR_SPACE;
++    if (c == '.') return CHAR_PERIOD;
++    if (c == '-') return CHAR_HYPHEN;
++    if (c == ':') return CHAR_COLON;
++    return CHAR_QUESTION_MARK;
++}
++
++static void CopyOnlineAscii(const char *text, u32 limit)
++{
++    u32 i;
++    for (i = 0; i < limit && text[i]; i++)
++        gStringVar1[i] = OnlineAsciiChar(text[i]);
++    gStringVar1[i] = EOS;
++}
++
++void LocalSession_CopyOnlineRoomCode(void)
++{
++    char code[9];
++    LocalLink_GetOnlineRoomCode(code);
++    CopyOnlineAscii(code, 8);
++}
++
++void LocalSession_CopyOnlineError(void)
++{
++    const char *text = LocalLink_OnlineErrorText();
++    u32 source = 0, out = 0, column = 0;
++    // Keep the full useful reason, wrapped inside the original text box.
++    while (text[source] && out < sizeof(gStringVar1) - 1)
++    {
++        u32 word = 0, i;
++        while (text[source + word] && text[source + word] != ' ')
++            word++;
++        if (column)
++        {
++            bool8 newline = column + 1 + word > 28;
++            gStringVar1[out++] = newline ? CHAR_NEWLINE : CHAR_SPACE;
++            column = newline ? 0 : column + 1;
++        }
++        for (i = 0; i < word && out < sizeof(gStringVar1) - 1; i++)
++        {
++            gStringVar1[out++] = OnlineAsciiChar(text[source + i]);
++            column++;
++        }
++        source += word;
++        if (text[source] == ' ')
++            source++;
++    }
++    gStringVar1[out] = EOS;
++}
++
++#define tStartLo data[0]
++#define tStartHi data[1]
+ 
+ static void Task_WaitForSession(u8 taskId)
+ {
+     u8 state = LocalLink_GetSession();
+-
+-    if (state == LOCAL_SESSION_SEARCHING && ++gTasks[taskId].tFrames < WAIT_FRAMES)
+-        return;
+-    if (state == LOCAL_SESSION_SEARCHING)
+-    {
++    u32 started = (u16)gTasks[taskId].tStartLo | ((u32)(u16)gTasks[taskId].tStartHi << 16);
++    u32 timeout = LocalLink_IsOnline() ? WAIT_ONLINE_MS : WAIT_LOCAL_MS;
++
++    if (JOY_NEW(B_BUTTON))
++    {
++        LocalLink_LeaveSession();
++        state = LOCAL_SESSION_NONE;
++    }
++    else if (state == LOCAL_SESSION_SEARCHING)
++    {
++        if ((u32)(LocalLink_Milliseconds() - started) < timeout)
++            return;
+         LocalLink_LeaveSession();
+         state = LOCAL_SESSION_FAILED;
+     }
+@@ -77,14 +182,18 @@
+     ScriptContext_Enable();
+ }
+ 
+-// Waits until the session is joined or hosted (or couldn't be);
+-// VAR_RESULT: LOCAL_SESSION_*.
++// Wait by elapsed time so accelerated game frames cannot prematurely time out
++// an internet connection. B cancels without entering a link activity.
+ void LocalSession_Wait(void)
+ {
+-    CreateTask(Task_WaitForSession, 80);
+-}
+-
+-#undef tFrames
++    u8 taskId = CreateTask(Task_WaitForSession, 80);
++    u32 now = LocalLink_Milliseconds();
++    gTasks[taskId].tStartLo = now;
++    gTasks[taskId].tStartHi = now >> 16;
++}
++
++#undef tStartLo
++#undef tStartHi
+ 
+ static bool8 InLinkRoom(void)
+ {
+--- a/data/specials.inc
++++ b/data/specials.inc
+@@ -543,6 +543,13 @@
+ 	def_special LocalSession_Wait
+ 	def_special LocalSession_CanEnter
+ 	def_special LocalSession_Leave
++	def_special LocalSession_UseNearby
++	def_special LocalSession_IsOnline
++	def_special LocalSession_OnlineCreate
++	def_special LocalSession_OnlineJoin
++	def_special LocalSession_OnlineIsHost
++	def_special LocalSession_CopyOnlineRoomCode
++	def_special LocalSession_CopyOnlineError
+ 
+ #ifdef PORT_BRIDGE
+     def_special Port_CameraPair
+--- a/include/constants/script_menu.h
++++ b/include/constants/script_menu.h
+@@ -122,6 +122,10 @@
+ #define MULTI_SLATEPORT_TENT_RULES         111
+ #define MULTI_FALLARBOR_TENT_RULES         112
+ #define MULTI_TAG_MATCH_TYPE               113
++#if defined(PLATFORM_3DS) || defined(PORT_BRIDGE)
++#define MULTI_PORT_BATTLE_CONNECTION       114
++#define MULTI_PORT_ONLINE_ROOM             115
++#endif
+ 
+ // Lilycove SS Tidal Multichoice Selections
+ #define SSTIDAL_SELECTION_SLATEPORT        0
+--- a/src/data/script_menu.h
++++ b/src/data/script_menu.h
+@@ -781,6 +781,25 @@
+     const struct MenuAction *list;
+     u8 count;
+ };
++
++#ifdef PLATFORM_3DS
++static const u8 sText_PortNearby[] = _("NEARBY");
++static const u8 sText_PortOnline[] = _("ONLINE");
++static const u8 sText_PortCreateRoom[] = _("CREATE ROOM");
++static const u8 sText_PortJoinRoom[] = _("JOIN ROOM");
++static const struct MenuAction MultichoiceList_PortBattleConnection[] =
++{
++    {sText_PortNearby},
++    {sText_PortOnline},
++    {gText_Cancel2},
++};
++static const struct MenuAction MultichoiceList_PortOnlineRoom[] =
++{
++    {sText_PortCreateRoom},
++    {sText_PortJoinRoom},
++    {gText_Cancel2},
++};
++#endif
+ 
+ static const struct MultichoiceListStruct sMultichoiceLists[] =
+ {
+@@ -866,6 +885,10 @@
+     [MULTI_WIRELESS_ALL_SERVICES]      = MULTICHOICE(MultichoiceList_LinkServicesAll),
+     [MULTI_WIRELESS_MINIGAME]          = MULTICHOICE(MultichoiceList_WirelessMinigame),
+     [MULTI_LINK_LEADER]                = MULTICHOICE(MultichoiceList_LinkLeader),
++#ifdef PLATFORM_3DS
++    [MULTI_PORT_BATTLE_CONNECTION]      = MULTICHOICE(MultichoiceList_PortBattleConnection),
++    [MULTI_PORT_ONLINE_ROOM]            = MULTICHOICE(MultichoiceList_PortOnlineRoom),
++#endif
+     [MULTI_CONTEST_RANK]               = MULTICHOICE(MultichoiceList_ContestRank),
+     [MULTI_FRONTIER_ITEM_CHOOSE]       = MULTICHOICE(MultichoiceList_FrontierItemChoose),
+     [MULTI_LINK_CONTEST_INFO]          = MULTICHOICE(MultichoiceList_LinkContestInfo),

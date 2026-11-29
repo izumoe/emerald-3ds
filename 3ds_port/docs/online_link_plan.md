@@ -1,14 +1,18 @@
 # Online trading, battles and minigames
 
-Proposal for bringing Emerald's original link activities to the internet.
+Implementation plan for bringing Emerald's original link activities to the internet.
 The first release targets private rooms between players using this fork.
 It covers the existing Union Room, Trade Center, Colosseum and minigame
 counters. Shared overworld exploration is outside this plan.
 
-The recommended approach is an internet transport built into the port, backed
+The implementation uses an internet transport built into the port, backed
 by a small relay service. Players use the original activities and game rules,
-with a short room selection step at their existing counters. Implementation
-has not started; the milestones below are unchecked work.
+with a short room selection step at their existing counters. The first
+prototype implements private two-player Colosseum rooms with verified TLS.
+Two compiled 3DS builds have completed a single battle through this transport
+in separate Azahar instances. Trading and minigames remain on Nearby until
+their later acceptance gates pass. Setup is in [Testing the online link
+prototype](online_link_testing.md).
 
 ## What already exists
 
@@ -22,7 +26,9 @@ In this fork:
 
 - `include/3ds_local.h` exposes sessions, peer discovery, advertisements,
   message delivery and disconnect events.
-- `src/3ds_local.c` implements that interface over the 3DS UDS local radio.
+- `src/3ds_local.c` selects one backend before a session. `src/3ds_nearby.c`
+  retains the UDS radio implementation; `src/3ds_online.c` supplies the native
+  socket and Mbed TLS backend.
 - `src/3ds_rfu_adapter.c` emulates the GBA Wireless Adapter. Its host can wait
   for replies before advancing link traffic; battles also have a direct channel
   carrying complete battle messages. Internet delay must be measured here.
@@ -61,27 +67,33 @@ self hosting; normal players should not need router port forwarding.
 
 - [ ] Re-test a complete local trade and battle on the current build, plus
   the minigame entry paths. Record existing defects separately.
-- [ ] Introduce a transport interface for session lifecycle, advertisements,
+- [x] Introduce a transport interface for session lifecycle, advertisements,
   peers, send/receive and disconnects. Keep the wireless adapter above it.
-- [ ] Route Nearby through the existing UDS implementation and verify it still
-  works. Select one backend before entering a session.
+- [x] Route Nearby through the existing UDS implementation and select one
+  backend before entering a session. Host lifecycle tests cover backend
+  switching and generation changes.
+- [ ] Re-test Nearby over the physical UDS radio after this refactor.
 - [ ] Audit game-speed shortcuts and frame-based connection deadlines. Link
   play needs consistent game timing and real elapsed-time network deadlines.
+  Original battle rules and 1X speed are enforced and regression tested;
+  session entry uses elapsed time. RFU timing under internet delay remains.
 
 ### 2. Connect two builds through a private relay
 
-- [ ] Implement a relay and native client using a bounded, framed, ordered
+- [x] Implement a relay and native client using a bounded, framed, ordered
   socket stream for the first experiment. Evaluate a maintained 3DS-compatible
   TLS library and certificate verification in this milestone.
-- [ ] Implement room creation, joining, peer IDs, advertisements, heartbeats,
+- [x] Implement room creation, joining, peer IDs, advertisements, heartbeats,
   explicit leave, expiry and build/protocol checks. Reject incompatible
   battle-affecting enhancement settings too; a matching executable alone does
   not guarantee matching runtime rules.
-- [ ] Run network I/O on a worker with bounded queues. Validate packet types,
+- [x] Run network I/O on a worker with bounded queues. Validate packet types,
   lengths, recipients and room membership on both client and relay. Rate-limit
   room/code attempts and bound server memory per connection.
-- [ ] Connect two emulators through the new client, then a New 3DS and an
-  emulator, then two physical consoles on different internet connections.
+- [x] Connect two emulators through the compiled native client with verified
+  TLS 1.2. Both entered the same room and discovered the correct partner.
+- [ ] Connect a New 3DS and an emulator, then two physical consoles on
+  different internet connections.
 
 **Gate:** both players see the correct partner and can enter, cancel, leave
 and rejoin without freezing the game. An Azahar room test of the existing UDS
@@ -93,8 +105,10 @@ small durable transaction record, designed in milestone 4.
 
 ### 3. Complete two-player battles
 
-- [ ] Start with the Colosseum's two-player single battle, using the existing
-  battle message channel and original rules. Then cover two-player doubles.
+- [x] Complete a Colosseum two-player single battle using the existing battle
+  message channel and original rules in two Azahar instances over verified
+  TLS on loopback. The test included move selection, fainting and replacement.
+- [ ] Complete a two-player double battle. Its room entry is implemented.
 - [ ] Exercise switching, fainting, status, held items, move selection,
   cancellation and the normal post-battle save path. Compare both clients'
   battle state to detect divergence.
@@ -105,6 +119,22 @@ small durable transaction record, designed in milestone 4.
 **First playable deliverable:** two matching builds join by room code, finish
 a battle, leave and start another. Measure internet delay before committing
 to a final transport or promising support for the timing games.
+
+### Prototype validation so far
+
+Two separate Azahar instances ran the compiled ARM application against a
+private loopback relay. Both verified the CA and hostname and negotiated
+TLS 1.2. Room entry, original partner discovery and acceptance, a complete
+single battle, fainting, replacement and return to the Colosseum passed.
+A repeated room entry and exit returned both players to usable field controls.
+The captures use disposable saves with shortened battle HP; the original
+playthrough save was unchanged.
+
+The shared C client and TLS configuration pass seven integration tests, and
+the relay passes 23. Additional checks cover malformed RFU fragments,
+transport switching, menu gates, original link rules and publication safety.
+Physical UDS and infrastructure Wi-Fi, sleep, internet latency, doubles and
+mid-battle disconnect recovery remain acceptance work.
 
 ### 4. Make trading recoverable
 
@@ -172,7 +202,6 @@ For each gameplay milestone, provide a recording of both clients showing the
 same session, including entry and exit. Label emulator and physical-console
 results separately so the review shows what was actually exercised.
 
-The first implementation task is milestones 1–2: a preserved nearby mode and
-two clients meeting through a private relay. The first gameplay target after
-that is a complete two-player battle; safe trades and the timing games follow
-their separate acceptance gates.
+Next, validate physical Wi-Fi and Nearby switching, complete doubles and
+exercise the battle failure cases under injected delay. Safe trades and the
+timing games follow their separate acceptance gates.

@@ -536,34 +536,46 @@ static void ChannelSendAll(u8 type, const u8 *data, u16 size, u16 except)
 static void ChannelReceive(u8 type, u16 from, const u8 *msg, u32 len)
 {
     u16 total, offset;
-    u8 i, slot = 0xFF;
+    u8 i, slot = 0xFF, freeSlot = 0xFF;
 
-    if (len < 4)
-        return;
-    total = msg[0] | (msg[1] << 8);
-    offset = msg[2] | (msg[3] << 8);
-    msg += 4;
-    len -= 4;
-    if (total > CHANNEL_MSG_MAX || offset + len > total)
-        return;
     for (i = 0; i < ARRAY_COUNT(sParts); i++)
     {
         if (sParts[i].from == from && sParts[i].type == type)
             slot = i;
-        else if (slot == 0xFF && sParts[i].from == 0)
-            slot = i;
+        else if (freeSlot == 0xFF && sParts[i].from == 0)
+            freeSlot = i;
     }
-    if (slot == 0xFF)
-        return;
+    if (len < 4 || from == 0)
+        goto malformed;
+    total = msg[0] | (msg[1] << 8);
+    offset = msg[2] | (msg[3] << 8);
+    msg += 4;
+    len -= 4;
+    if (total == 0 || total > CHANNEL_MSG_MAX || len == 0
+     || offset > total || len > (u32)(total - offset))
+        goto malformed;
     if (offset == 0)
     {
+        // Reliable transports preserve order. A second first fragment while
+        // a message is incomplete invalidates it rather than mixing messages.
+        if (slot != 0xFF)
+            goto malformed;
+        slot = freeSlot;
+        if (slot == 0xFF)
+            goto malformed;
         sParts[slot].from = from;
         sParts[slot].type = type;
         sParts[slot].total = total;
         sParts[slot].got = 0;
     }
+    else if (slot == 0xFF || sParts[slot].total != total || sParts[slot].got != offset)
+    {
+        // Missing, duplicated and inconsistent fragments must never expose
+        // bytes left in the assembly buffer by an earlier message.
+        goto malformed;
+    }
     memcpy(sParts[slot].data + offset, msg, len);
-    sParts[slot].got += len;
+    sParts[slot].got = offset + len;
     if (sParts[slot].got < total)
         return;
 
@@ -600,6 +612,12 @@ static void ChannelReceive(u8 type, u16 from, const u8 *msg, u32 len)
             ChannelSendAll(type, sParts[slot].data, total, from);
     }
     sParts[slot].from = 0;
+    return;
+
+malformed:
+    if (slot != 0xFF)
+        sParts[slot].from = 0;
+    CtrLog_Write(CTR_LOG_ERROR, "rfu: malformed channel fragment from %u", from);
 }
 
 static void ClearBlockChannel(void)

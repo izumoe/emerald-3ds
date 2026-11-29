@@ -15,6 +15,7 @@ Where every part of Emerald 3DS comes from, and what ships where.
 | Precompiled voxel programs (in the recipe, op `V`) | the voxel generators' outputs, precompiled at release time | the port's geometry, heights, placements, shapes and masks; the game's texels and pixels only as references (tile, row, column, palette) into the player's ROM - see `docs/VOXEL_PRECOMPILE.md` | no | yes |
 | Builder (`builder/`) | Emerald 3DS | `LICENSE-PORT.md` | yes | standalone executable |
 | libctru, citro2d, citro3d | devkitPro | zlib | no | linked |
+| Mbed TLS online client library | upstream Mbed TLS 3.6.8; pinned source and checksum in `3ds_port/third_party/mbedtls/UPSTREAM.md` | Apache-2.0 OR GPL-2.0-or-later | include and library source with its licence | selected client modules linked into the 3DSX |
 | Python, Tk, Pillow, PyInstaller runtime | their projects | PSF / BSD / HPND / GPL+exception | no | inside the builder |
 
 ## Artwork and review images in this fork

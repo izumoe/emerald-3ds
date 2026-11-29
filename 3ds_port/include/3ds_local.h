@@ -48,6 +48,13 @@ struct LocalEvent
 /* At start and exit. Nothing uses the wireless until a session starts. */
 void LocalLink_Init(void);
 void LocalLink_Shutdown(void);
+/* Change backend only while idle. Nearby is the default at application start. */
+int LocalLink_SetOnline(uint8_t on);
+uint8_t LocalLink_IsOnline(void);
+int LocalLink_ConfigureOnline(uint8_t action, const char *code, uint32_t rules);
+void LocalLink_GetOnlineRoomCode(char out[9]);
+int LocalLink_OnlineError(void);
+const char *LocalLink_OnlineErrorText(void);
 uint8_t LocalLink_Enabled(void);     /* the adapter is there (always, once set up) */
 uint16_t LocalLink_MyId(void);       /* our id in the session; 0 if not in one */
 uint32_t LocalLink_Generation(void); /* changes with every session */

@@ -1,0 +1,33 @@
+# Reproducible ARM static library. No generated files enter this source tree.
+DEVKITPRO ?= /opt/devkitpro
+DEVKITARM ?= $(DEVKITPRO)/devkitARM
+CC = $(DEVKITARM)/bin/arm-none-eabi-gcc
+AR = $(DEVKITARM)/bin/arm-none-eabi-ar
+OUT ?= ../../build/mbedtls
+ARCH ?= -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
+CFLAGS ?= -Os -Wall -Wextra -ffunction-sections -fdata-sections -fno-common
+CPPFLAGS += -I$(CURDIR) -I$(CURDIR)/include -DMBEDTLS_CONFIG_FILE=\"emerald_config.h\"
+ifneq ($(findstring arm-none-eabi,$(CC)),)
+CPPFLAGS += -D__3DS__ -I$(DEVKITPRO)/libctru/include
+endif
+SOURCES := $(sort $(wildcard library/*.c))
+OBJECTS := $(patsubst library/%.c,$(OUT)/%.o,$(SOURCES)) $(OUT)/emerald_time.o
+HEADERS := emerald_config.h $(wildcard include/mbedtls/*.h include/psa/*.h library/*.h)
+
+all: $(OUT)/libmbedtls.a
+
+$(OUT)/libmbedtls.a: $(OBJECTS)
+	$(AR) crD $@ $^
+
+$(OUT)/%.o: library/%.c $(HEADERS)
+	@mkdir -p $(OUT)
+	$(CC) $(ARCH) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+
+$(OUT)/emerald_time.o: emerald_time.c $(HEADERS)
+	@mkdir -p $(OUT)
+	$(CC) $(ARCH) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+
+clean:
+	rm -f $(OBJECTS) $(OUT)/libmbedtls.a
+
+.PHONY: all clean

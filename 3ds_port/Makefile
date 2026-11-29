@@ -51,8 +51,12 @@ SOURCES += src/3ds_video.c src/3ds_video_decode.c src/3ds_bottom_screen.c
 SOURCES += src/3ds_corner_art.c
 # The Pokédex on the top screen (include/3ds_dex_top.h).
 SOURCES += src/3ds_dex_top.c
-# Local wireless play (include/3ds_local.h).
-SOURCES += src/3ds_local.c
+# Nearby and online transports for the original wireless link activities.
+SOURCES += src/3ds_local.c src/3ds_nearby.c src/3ds_online.c src/3ds_online_config.c src/3ds_online_ui.c
+MBEDTLS_DIR := third_party/mbedtls
+MBEDTLS_LIB := build/mbedtls/libmbedtls.a
+CPPFLAGS += -I$(MBEDTLS_DIR) -I$(MBEDTLS_DIR)/include -DMBEDTLS_CONFIG_FILE=\"emerald_config.h\"
+LIBS := $(MBEDTLS_LIB) $(LIBS)
 SOURCES += src/3ds_daynight.c
 SOURCES += src/3ds_clock_store.c
 # The optional Nuzlocke tracker's state and save-bound record (3ds_nuzlocke_core.h).
@@ -217,12 +221,15 @@ build/linkid.c: $(OBJECTS)
 build/linkid.o: build/linkid.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(TARGET).elf: $(OBJECTS) build/linkid.o build/emerald3ds_release.specs
+$(MBEDTLS_LIB): $(wildcard $(MBEDTLS_DIR)/library/*.c $(MBEDTLS_DIR)/library/*.h $(MBEDTLS_DIR)/include/mbedtls/*.h $(MBEDTLS_DIR)/include/psa/*.h) $(MBEDTLS_DIR)/emerald_config.h $(MBEDTLS_DIR)/emerald_time.c $(MBEDTLS_DIR)/Makefile.emerald
+	$(MAKE) -C $(MBEDTLS_DIR) -f Makefile.emerald DEVKITPRO=$(DEVKITPRO) DEVKITARM=$(DEVKITARM)
+
+$(TARGET).elf: $(OBJECTS) build/linkid.o build/emerald3ds_release.specs $(MBEDTLS_LIB)
 	@mkdir -p build
 	$(file >build/link.rsp,$(OBJECTS) build/linkid.o)
 	$(CC) $(LDFLAGS) -specs=build/emerald3ds_release.specs -Wl,-Map,build/$(TARGET).map @build/link.rsp $(LIBS) -o $@
 
-build/gamedata_image.elf: $(OBJECTS) build/linkid.o build/emerald3ds_image.specs
+build/gamedata_image.elf: $(OBJECTS) build/linkid.o build/emerald3ds_image.specs $(MBEDTLS_LIB)
 	@mkdir -p build
 	$(file >build/link.rsp,$(OBJECTS) build/linkid.o)
 	$(CC) $(LDFLAGS) -specs=build/emerald3ds_image.specs -Wl,-Map,build/gamedata_image.map @build/link.rsp $(LIBS) -o $@
@@ -443,6 +450,16 @@ build/daynight_test.exe: tests/daynight_test.c src/3ds_daynight.c include/3ds_da
 .PHONY: verify-video
 verify-video: build/video_decode_test.exe
 	./build/video_decode_test.exe
+
+.PHONY: verify-online
+verify: verify-online
+verify-online:
+	"$(PYTHON)" tests/online_transport_test.py
+	"$(PYTHON)" tests/online_session_ui_test.py
+	"$(PYTHON)" tests/online_link_rules_test.py
+	"$(PYTHON)" tests/online_rfu_fragments_test.py
+	"$(PYTHON)" tests/online_client_test.py -q
+	"$(PYTHON)" -m unittest discover -s $(ROOT)/tools/online_relay -p 'test_*.py' -q
 
 build/video_decode_test.exe: tests/video_decode_test.c src/3ds_video_decode.c include/3ds_video.h
 	@mkdir -p build

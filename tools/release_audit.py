@@ -54,6 +54,14 @@ MAX_BYTES = 1024 * 1024
 # compiled code). Anything larger is reported.
 ROM_TOLERANCE = 256
 
+# This unmodified upstream header defines PEM delimiters as C string macros.
+# Match its entire reviewed file, and exempt only the delimiter-marker rule;
+# altered content and actual key material still fail the ordinary checks.
+PUBLIC_PEM_DELIMITERS = {
+    "3ds_port/third_party/mbedtls/library/pk_internal.h":
+        "d29078cc2b6aec2e53809ac984e08826aa741bb4aaf247ed3ca74e0ba4e43d87",
+}
+
 FORBIDDEN_SUFFIXES = {
     ".gba", ".agb", ".nds", ".3ds", ".cci", ".cia", ".cxi", ".sav", ".srm", ".sgm",
     ".ml1", ".ml2", ".ml3", ".log", ".pyc", ".pyo", ".pak", ".elf", ".map", ".nsbtx",
@@ -254,6 +262,9 @@ def audit(entries, allow: Allow, denylist, rom_index: RomIndex | None,
             if m:
                 findings.append(Finding(name, "local-path", m.group(0)[:60].decode("latin-1")))
         for rx, label in SECRETS:
+            if (label == "private key" and name in PUBLIC_PEM_DELIMITERS
+                    and hashlib.sha256(data).hexdigest() == PUBLIC_PEM_DELIMITERS[name]):
+                continue
             if rx.search(data):
                 findings.append(Finding(name, "secret", label))
         for rx in ([] if runtime else denylist):

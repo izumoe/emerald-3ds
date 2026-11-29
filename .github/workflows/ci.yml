@@ -54,6 +54,14 @@ jobs:
           python 3ds_port/tests/voxel_night_test.py --cc gcc
       - name: Bottom map and clock footer
         run: python 3ds_port/tests/bottom_map_test.py
+      - name: Online transport, TLS and relay
+        run: |
+          python 3ds_port/tests/online_transport_test.py
+          python 3ds_port/tests/online_link_rules_test.py
+          python 3ds_port/tests/online_rfu_fragments_test.py
+          python 3ds_port/tests/online_client_test.py -q
+          python -m unittest discover -s tools/online_relay -p 'test_*.py' -q
+          python 3ds_port/tests/online_publication_test.py
 
   build-3ds:
     runs-on: ubuntu-latest
@@ -63,7 +71,7 @@ jobs:
       - name: Host tools
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends build-essential g++ libpng-dev python3 python3-pil git
+          apt-get install -y --no-install-recommends build-essential g++ libpng-dev python3 python3-pil git openssl
       - name: Bootstrap and build
         run: |
           python3 -m py_compile tools/port_common/gen_asset_table.py
