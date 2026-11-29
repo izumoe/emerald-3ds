@@ -42,6 +42,22 @@ For a local plaintext test:
 ../../3ds_port/build/online-relay --host 127.0.0.1 --port 24873 --insecure-loopback
 ```
 
+## Optional trainer profiles
+
+Add `--profiles-dir /path/to/private-profiles` to the verified-TLS command to
+enable the starter wardrobe. The server grants Original, Ocean, Sunset and
+Plum palettes for free, stores ownership and confirmed equips durably, and
+sends palette IDs to nearby clients that negotiate the v2 world extension.
+Original v1 worlds and RFU traffic remain supported. The default server does
+not create profiles; plaintext connections never receive an enabled capability.
+
+Profile files are private runtime data. Keep the directory on persistent
+storage and stop the relay before backing it up or restoring it. Its file lock
+prevents two processes from using the same store concurrently. The default
+`--max-profiles` is 100,000. This slice has no purchases, currency or capsule draws.
+See [the wardrobe guide](../../3ds_port/docs/online_cosmetics_plan.md) for client
+setup, credential backups and the next milestones.
+
 ## Capacity and bounded delivery
 
 An overworld room permits 5,000 members by default. Each client advertises a
@@ -80,6 +96,7 @@ on one machine.
 go test ./...
 go test -race ./...
 EMERALD_GO_RELAY=../../3ds_port/build/online-relay python3 test_wire.py
+EMERALD_GO_RELAY=../../3ds_port/build/online-relay python3 ../../3ds_port/tests/cosmetics_client_test.py
 ```
 
 The wire tests also reuse the port's compiled C/Mbed TLS client tests. They

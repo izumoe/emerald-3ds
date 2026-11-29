@@ -1,5 +1,6 @@
 #include "3ds_presence.h"
 #include "3ds_online.h"
+#include "3ds_cosmetics.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -12,6 +13,9 @@ static CtrPresenceState local={0,-128,512,1,2,3,4,0,1,1};
 static struct OnlinePresencePeer incoming[40];
 static int count;
 static uint8_t sent[20];
+static int cosmeticsFrames;
+int CtrCosmetics_Prepare(const struct OnlineLinkConfig*cfg){assert(cfg->cosmetics==1);return 1;}
+void CtrCosmetics_Frame(void){cosmeticsFrames++;}
 FILE *CtrPresenceTest_OpenConfig(void) {
     if(configMissing) return NULL;
     FILE*f=tmpfile(); assert(f);
@@ -45,13 +49,14 @@ int main(void){
     configMissing=1;assert(!CtrPresence_Create()&&!reserved);configMissing=0;
     captureOK=0;assert(!CtrPresence_Create());captureOK=1;assert(!CtrPresence_Join("bad"));
     assert(CtrPresence_Create()&&reserved&&preloaded==1);
-    assert(configured.capacity==40&&!configured.action&&!configured.code[0]);
+    assert(configured.capacity==40&&!configured.action&&!configured.code[0]&&configured.cosmetics==1);
     assert(CtrPresence_Active()&&!CtrPresence_Create());
     CtrPresence_Frame();assert(!sends&&!CtrPresence_NearbyCount());
     session=2;clockMs=100;count=1;Peer(0,2,1,256,512,2);CtrPresence_Frame();
     assert(sends==1&&sent[3]==1&&sent[8]==255&&sent[11]==128);
     CtrPresence_GetRoomCode(code);assert(!strcmp(code,"ABCD2345"));
     assert(CtrPresence_GetPeers(peers,40)==1&&peers[0].x==1&&peers[0].y==2);
+    incoming[0].palette=3;CtrPresence_Frame();assert(CtrPresence_GetPeers(peers,40)==1&&peers[0].palette==3);
     clockMs=150;local.xQ8=0;CtrPresence_Frame();assert(sends==1);
     clockMs=200;Peer(0,2,2,512,512,2);CtrPresence_Frame();assert(sends==2);
     clockMs=250;assert(CtrPresence_GetPeers(peers,40)==1&&peers[0].x>1.49f&&peers[0].x<1.51f);
@@ -74,5 +79,6 @@ int main(void){
     assert(CtrPresence_Join("abcd2345")&&configured.action==1&&!strcmp(configured.code,"ABCD2345"));
     session=3;error=3;CtrPresence_Frame();assert(!reserved&&CtrPresence_Status()==CTR_PRESENCE_ERROR);
     CtrPresence_Leave();assert(CtrPresence_Status()==CTR_PRESENCE_OFF);
+    int frames=cosmeticsFrames;CtrPresence_Frame();assert(cosmeticsFrames==frames+1);
     puts("PASS: presence lifecycle, Q8 wire, rate limit, interpolation, teleport, forty-peer replacement, stale/map/cutscene hiding");
 }

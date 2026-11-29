@@ -45,6 +45,14 @@
  * There is no reconnect/resume token in v1: joining is a fresh connection.
  */
 #define ONLINE_PROTOCOL_VERSION 1
+#define ONLINE_PROTOCOL_COSMETICS_VERSION 2
+#define ONLINE_COSMETICS_SCHEMA 1
+#define ONLINE_COSMETICS_COUNT 4
+#define ONLINE_COSMETICS_CAPS_SIZE 2
+#define ONLINE_COSMETICS_AUTH_SIZE 50
+#define ONLINE_COSMETICS_STATE_SIZE 19
+#define ONLINE_COSMETICS_EQUIP_SIZE 10
+#define ONLINE_COSMETICS_APPEARANCE_SIZE 5
 #define ONLINE_BODY_MAX 256
 #define ONLINE_CODE_SIZE 8
 #define ONLINE_LINK_CODE_ALPHABET "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -79,8 +87,21 @@ enum OnlineMessageType {
     ONLINE_MSG_PONG = 9,
     ONLINE_MSG_LEAVE = 10,
     ONLINE_MSG_PRESENCE = 11,
-    ONLINE_MSG_PRESENCE_BATCH = 12
+    ONLINE_MSG_PRESENCE_BATCH = 12,
+    ONLINE_MSG_CAPS = 13,
+    ONLINE_MSG_PROFILE_AUTH = 14,
+    ONLINE_MSG_PROFILE_STATE = 15,
+    ONLINE_MSG_PROFILE_EQUIP = 16,
+    ONLINE_MSG_APPEARANCE = 17
 };
+
+/* Optional world-only HELLO v2 leaves movement unchanged. WELCOME is followed
+ * immediately by CAPS [schema1,enabled0/1]. Credentials are sent only after
+ * verified TLS and enabled CAPS. AUTH [1,action0create-or-resume/1resume,id16,
+ * secret32]; STATE [1,status,requestBE32,revisionBE32,ownedBE32,equipped,lastRequestBE32];
+ * EQUIP [1,requestBE32,expectedRevisionBE32,palette]; APPEARANCE
+ * [1,sourceBE16,catalogVersion,palette]. APPEARANCE follows interest JOIN.
+ * Status:0ok,1auth,2storage,3unknown,4unowned,5conflict,6unsupported,7busy. */
 
 enum OnlineError {
     ONLINE_ERROR_MALFORMED = 1,

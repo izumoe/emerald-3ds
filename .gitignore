@@ -31,6 +31,12 @@ builder/payload/
 *.pak
 *.recipe
 
+# Relay inventory and console bearer credentials are runtime data.
+/private-profiles/
+/cosmetics-profiles/
+**/profiles/*.0
+**/profiles/*.1
+
 # Python, logs, editors, agents
 __pycache__/
 *.py[cod]

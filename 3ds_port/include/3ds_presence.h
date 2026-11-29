@@ -16,6 +16,7 @@ typedef struct CtrPresenceState {
 
 typedef struct CtrPresencePeer {
     uint16_t id;
+    uint8_t palette;
     CtrPresenceState state;
     float x, y; /* interpolated map-local tile origins */
 } CtrPresencePeer;

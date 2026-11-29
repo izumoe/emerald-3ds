@@ -85,9 +85,10 @@ and data pack on both consoles.
 While exploring, open Options, General, Online. One player creates a world;
 the other joins using its eight-character code. Nearby shows the currently
 visible same-map trainers, rather than the room's total population. Leave the
-world from this menu before entering a link activity. Appearance currently
-uses the original Brendan and May artwork; profiles, custom outfits, chat and
-world-to-battle invitations are not implemented.
+world from this menu before entering a link activity. Appearance uses the
+original Brendan and May artwork. The optional TLS profile service adds four
+owned clothing palettes and a Wardrobe group beside Online. Custom outfit
+artwork, chat and world-to-battle invitations remain future work.
 
 ## Acceptance checklist
 
@@ -103,8 +104,8 @@ world-to-battle invitations are not implemented.
 - [ ] Verify Nearby and original online battles after leaving world presence.
 - [ ] Design and test battle invitation handoff.
 
-Trainer cosmetics are planned separately in
-[the cosmetics shop plan](online_cosmetics_plan.md).
+The starter wardrobe and future shop are described in
+[the cosmetics guide and roadmap](online_cosmetics_plan.md).
 
 ## Recorded checks
 

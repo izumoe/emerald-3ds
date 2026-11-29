@@ -53,13 +53,15 @@ const (
 )
 
 type Config struct {
+	ProfilesDir                                                                                   string
+	MaxProfiles                                                                                   int
 	MaxConnections, WorldCapacity, MaxConnectionsPerIP, AttemptsPerMinute, MaxIPBuckets, MaxRooms int
 	HelloTimeout, IdleTimeout, Heartbeat, DrainTimeout, CodeTTL                                   time.Duration
 	InterestHz, MessagesPerSecond, MessageBurst                                                   float64
 }
 
 func DefaultConfig() Config {
-	return Config{5000, 5000, 16, 60, 8192, 128, 5 * time.Second, 30 * time.Second, 10 * time.Second, 2 * time.Second, time.Hour, 5, 512, 1024}
+	return Config{MaxConnections: 5000, WorldCapacity: 5000, MaxConnectionsPerIP: 16, AttemptsPerMinute: 60, MaxIPBuckets: 8192, MaxRooms: 128, HelloTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, Heartbeat: 10 * time.Second, DrainTimeout: 2 * time.Second, CodeTTL: time.Hour, InterestHz: 5, MessagesPerSecond: 512, MessageBurst: 1024, MaxProfiles: defaultMaxProfiles}
 }
 
 type ipBucket struct {
@@ -90,6 +92,12 @@ type Room struct {
 	tick                uint64
 }
 type Peer struct {
+	version              byte
+	secure               bool
+	palette              byte   // protected by room.mu
+	profileID            string // owned by the reader goroutine; store.mu protects active ownership
+	profileLast          time.Time
+	profileTokens        float64
 	relay                *Relay
 	conn                 net.Conn
 	ip                   string
@@ -127,6 +135,8 @@ type metrics struct {
 	candidates                                   atomic.Uint64
 }
 type Relay struct {
+	profiles    *ProfileStore
+	profileErr  error
 	cfg         Config
 	mu          sync.Mutex
 	rooms       map[string]*Room
@@ -143,6 +153,9 @@ type Relay struct {
 
 func NewRelay(cfg Config) *Relay {
 	r := &Relay{cfg: cfg, rooms: make(map[string]*Room), peers: make(map[*Peer]struct{}), connections: make(map[net.Conn]struct{}), ips: make(map[string]*ipBucket), stop: make(chan struct{})}
+	if cfg.ProfilesDir != "" {
+		r.profiles, r.profileErr = OpenProfileStore(cfg.ProfilesDir, cfg.MaxProfiles)
+	}
 	for x := int32(-2); x <= 2; x++ {
 		for y := int32(-2); y <= 2; y++ {
 			r.offsets = append(r.offsets, [2]int32{x, y})
@@ -269,6 +282,10 @@ func (r *Relay) release(c net.Conn, ip string) {
 	r.mu.Unlock()
 }
 func (r *Relay) Serve(l net.Listener, tlsConfig *tls.Config) error {
+	if err := r.profileStartupError(); err != nil {
+		l.Close()
+		return err
+	}
 	r.mu.Lock()
 	if r.listener != nil || r.stopped {
 		r.mu.Unlock()
@@ -341,6 +358,9 @@ func (r *Relay) Stop() {
 		c.Close()
 	}
 	r.wg.Wait()
+	if r.profiles != nil {
+		r.profiles.Close()
+	}
 }
 
 func (p *Peer) wakeWriter() {
@@ -486,10 +506,16 @@ func (p *Peer) writeLoop() {
 }
 func (r *Relay) handle(c net.Conn, ip string) {
 	p := &Peer{relay: r, conn: c, ip: ip, pending: make(map[uint16][22]byte, viewMax), wake: make(chan struct{}, 1), done: make(chan struct{}), watchers: make(map[uint16]*Peer)}
+	if secure, ok := c.(*tls.Conn); ok {
+		p.secure = secure.ConnectionState().HandshakeComplete
+	}
 	go p.writeLoop()
 	reason := byte(0)
 	defer func() {
 		r.detach(p)
+		if r.profiles != nil {
+			r.profiles.release(p)
+		}
 		r.mu.Lock()
 		delete(r.peers, p)
 		r.mu.Unlock()
@@ -556,9 +582,10 @@ func (r *Relay) hello(p *Peer, b []byte) byte {
 	if len(b) != 48 {
 		return errMalformed
 	}
-	if b[0] != 1 {
+	if b[0] != 1 && !(b[0] == 2 && b[2] == 7) {
 		return errVersion
 	}
+	p.version = b[0]
 	action, activity, capacity := b[1], b[2], b[3]
 	if action > 1 || activity > 7 || (activity == 7 && capacity != 40) || (activity != 7 && (capacity < 2 || capacity > 5)) {
 		return errMalformed
@@ -649,6 +676,13 @@ func (r *Relay) hello(p *Peer, b []byte) byte {
 	binary.BigEndian.PutUint16(welcome[2:], 1)
 	copy(welcome[4:], code)
 	p.send(msgWelcome, welcome)
+	if p.version == 2 {
+		enabled := byte(0)
+		if p.profilesEnabled() {
+			enabled = 1
+		}
+		p.send(msgProfileCaps, []byte{1, enabled})
+	}
 	if activity != 7 {
 		for _, other := range room.peers {
 			p.send(msgJoin, idBytes(other.id))
@@ -670,6 +704,9 @@ func validPresence(b []byte) bool {
 	return b[6] <= 15 && b[7] >= 1 && b[7] <= 4 && x >= -coordMax && x <= coordMax && y >= -coordMax && y <= coordMax && b[16] <= 1 && b[17] <= 4 && b[18] <= 1 && b[19] == 0
 }
 func (r *Relay) message(p *Peer, kind byte, b []byte) byte {
+	if kind == msgProfileAuth || kind == msgProfileEquip {
+		return r.profileMessage(p, kind, b)
+	}
 	room := p.room
 	if room == nil {
 		return errMalformed
@@ -918,6 +955,7 @@ func (r *Relay) updateView(p *Peer) {
 		}
 		if !present {
 			p.send(msgJoin, idBytes(id))
+			p.sendAppearance(p.room.peers[id])
 			p.room.peers[id].watchers[p.id] = p
 		}
 	}

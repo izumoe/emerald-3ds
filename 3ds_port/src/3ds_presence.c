@@ -6,6 +6,7 @@
 #include "3ds_online_config.h"
 #include "3ds_online_protocol.h"
 #include "3ds_online_ui.h"
+#include "3ds_cosmetics.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -38,6 +39,7 @@ struct Remote {
     uint32_t receivedMs, blendStart, blendMs;
     float fromX, fromY, toX, toY;
     bool seen;
+    uint8_t palette;
 };
 static struct Remote sPeers[CTR_PRESENCE_MAX_PEERS];
 static CtrPresenceState sLocal;
@@ -109,6 +111,7 @@ static int Start(uint8_t action, const char *code)
     config.action = action;
     config.capacity = ONLINE_OVERWORLD_VIEW_MAX;
     config.rules = 0;
+    config.cosmetics = 1;
     memcpy(config.code, normalized, sizeof(config.code));
     if (!LocalLink_ReservePresence()) { sError = "The network is still busy."; goto failed; }
     if (!OnlineLink_Configure(&config))
@@ -117,6 +120,7 @@ static int Start(uint8_t action, const char *code)
         sError = "Cannot configure the connection.";
         goto failed;
     }
+    CtrCosmetics_Prepare(&config);
     ClearPeers();
     Preload();
     sLocal = state;
@@ -178,6 +182,7 @@ static void Receive(uint32_t now)
                 if (!sPeers[j].id) { peer = &sPeers[j]; break; }
         if (!peer) continue;
         peer->seen = true;
+        peer->palette = incoming[i].palette;
         if (peer->id && peer->state.sequence == state.sequence)
         { peer->receivedMs = incoming[i].receivedMs; continue; }
         float x = state.xQ8 / 256.0f, y = state.yQ8 / 256.0f;
@@ -198,6 +203,7 @@ static void Receive(uint32_t now)
 }
 void CtrPresence_Frame(void)
 {
+    CtrCosmetics_Frame();
     if (!CtrPresence_Active()) return;
     uint8_t session = OnlineLink_GetSession();
     if (session != 1 && session != 2) /* LOCAL_SESSION_SEARCHING / IN */
@@ -239,6 +245,7 @@ int CtrPresence_GetPeers(CtrPresencePeer *out, int max)
         if (!peer->id || !peer->state.visible || now - peer->receivedMs > STALE_MS
          || peer->state.mapGroup != sLocal.mapGroup || peer->state.mapNum != sLocal.mapNum) continue;
         out[count].id = peer->id; out[count].state = peer->state;
+        out[count].palette = peer->palette;
         Position(peer, now, &out[count].x, &out[count].y);
         ++count;
     }

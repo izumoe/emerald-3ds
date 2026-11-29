@@ -239,6 +239,8 @@ def audit(entries, allow: Allow, denylist, rom_index: RomIndex | None,
                 third_party_dirs.add("/".join(path.parts[:idx + 2]))
 
         data = read()
+        if data.startswith(b"EMCOSM1\0"):
+            findings.append(Finding(name, "secret", "trainer profile credentials"))
         # Unmodified third-party runtime (the bundled Python, Tk, Pillow): its
         # size, its strings and its generic constant tables are not ours to
         # judge; the checks for a ROM, a data pack or a secret still apply.

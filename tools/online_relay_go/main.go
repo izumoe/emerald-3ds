@@ -33,6 +33,8 @@ func main() {
 	flag.Float64Var(&cfg.InterestHz, "interest-hz", cfg.InterestHz, "overworld snapshot ticks per second")
 	flag.Float64Var(&cfg.MessagesPerSecond, "messages-per-second", cfg.MessagesPerSecond, "per-peer sustained incoming message rate")
 	flag.Float64Var(&cfg.MessageBurst, "message-burst", cfg.MessageBurst, "per-peer incoming message burst")
+	flag.StringVar(&cfg.ProfilesDir, "profiles-dir", "", "opt-in private durable palette profiles directory (TLS only)")
+	flag.IntVar(&cfg.MaxProfiles, "max-profiles", cfg.MaxProfiles, "maximum durable profiles in the store")
 	flag.Parse()
 	fail := func(message string) { fmt.Fprintln(os.Stderr, message); os.Exit(2) }
 	if *port < 0 || *port > 65535 {
@@ -48,6 +50,9 @@ func main() {
 	}
 	if math.IsNaN(cfg.MessagesPerSecond) || math.IsInf(cfg.MessagesPerSecond, 0) || cfg.MessagesPerSecond <= 0 || cfg.MessagesPerSecond > 65000 || math.IsNaN(cfg.MessageBurst) || math.IsInf(cfg.MessageBurst, 0) || cfg.MessageBurst < 1 || cfg.MessageBurst > 65000 {
 		fail("message rate and burst must be positive and at most65000")
+	}
+	if cfg.MaxProfiles < 1 || cfg.MaxProfiles > 1000000 {
+		fail("max-profiles must be 1..1000000")
 	}
 	var tlsConfig *tls.Config
 	if *insecure {
@@ -70,6 +75,10 @@ func main() {
 		fail(e.Error())
 	}
 	relay := NewRelay(cfg)
+	if err := relay.profileStartupError(); err != nil {
+		listener.Close()
+		fail(err.Error())
+	}
 	var output sync.Mutex
 	emit := func(value any) { output.Lock(); defer output.Unlock(); json.NewEncoder(os.Stdout).Encode(value) }
 	if *control || *admin {

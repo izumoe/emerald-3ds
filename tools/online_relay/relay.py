@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Private-room relay for Emerald's native online transport (wire version 1)."""
+"""Private relay reference; v2 worlds advertise profiles as unavailable."""
 from __future__ import annotations
 
 import argparse
@@ -20,6 +20,7 @@ CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 HELLO, WELCOME, PEER_JOIN, ADVERT, DATA, PEER_LEFT, ERROR, PING, PONG, LEAVE = range(1, 11)
 PRESENCE = 11
 PRESENCE_BATCH = 12
+PROFILE_CAPS = 13
 OVERWORLD = 7
 PRESENCE_VIEW = 40
 PRESENCE_BATCH_MAX = 11
@@ -403,7 +404,7 @@ class Relay:
             raise ProtocolError(MALFORMED)
         version, action, activity, capacity = payload[:4]
         build, rules, code = payload[4:36], struct.unpack("!I", payload[36:40])[0], payload[40:48]
-        if version != VERSION:
+        if version != VERSION and not (version == 2 and activity == OVERWORLD):
             raise ProtocolError(VERSION_ERROR)
         if action not in (0, 1) or activity > OVERWORLD:
             raise ProtocolError(MALFORMED)
@@ -448,6 +449,11 @@ class Relay:
         peer.room = room
         peer.send(WELCOME, struct.pack("!HH", peer.id, 1) + code)
         if room.activity == OVERWORLD:
+            if version == 2:
+                # Profiles belong to the durable Go backend. Negotiate the
+                # extension explicitly so new games can still explore here
+                # without sending any credentials to this reference server.
+                peer.send(PROFILE_CAPS, b"\x01\x00")
             room.peers[peer.id] = peer
             return
         for other in room.peers.values():

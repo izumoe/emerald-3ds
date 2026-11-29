@@ -17,6 +17,7 @@ struct OnlineLinkConfig
     uint8_t action; /* 0 creates a room, 1 joins code */
     uint8_t capacity; /* battle activity 2: 2; presence activity 7: view limit 40 */
     uint8_t insecureLoopback;
+    uint8_t cosmetics; /* opt-in world HELLO v2; legacy default remains zero */
     uint32_t rules;
 };
 
@@ -63,10 +64,22 @@ struct OnlinePresencePeer
     uint16_t id;
     uint8_t data[20];
     uint32_t receivedMs;
+    uint8_t palette; /* validated appearance; unknown catalogs fall back to0 */
 };
 int OnlineLink_SetPresence(const uint8_t data[20]);
 int OnlineLink_GetPresence(struct OnlinePresencePeer *out, int max);
 /* Same monotonic clock used by OnlinePresencePeer.receivedMs. */
 uint32_t OnlineLink_Milliseconds(void);
+
+struct OnlineCosmeticsState {
+    uint8_t status, equipped;
+    uint32_t request, revision, owned, lastRequest;
+};
+/* 0=not negotiated/disconnected,1=disabled,2=enabled over verified TLS. */
+uint8_t OnlineLink_CosmeticsCapabilities(void);
+uint8_t OnlineLink_CosmeticsTrustHash(uint8_t out[32]);
+uint8_t OnlineLink_CosmeticsAuthenticate(uint8_t action, const uint8_t id[16], const uint8_t secret[32]);
+uint8_t OnlineLink_CosmeticsEquip(uint32_t request, uint32_t revision, uint8_t palette);
+uint8_t OnlineLink_CosmeticsPoll(struct OnlineCosmeticsState *out);
 
 #endif

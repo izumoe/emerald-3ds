@@ -127,6 +127,7 @@
 #include "3ds_log.h"
 #include "3ds_platform.h"
 #include "3ds_presence.h"
+#include "3ds_cosmetics.h"
 #include "3ds_online_ui.h"
 #include "3ds_video.h"
 
@@ -2281,6 +2282,13 @@ typedef struct { u8 mapsec, berry, ready, count; } BerryNote;
 /* What the NUZLOCKE section writes out: an area's name, short lines. */
 #define NUZ_TEXT 40
 
+typedef struct
+{
+    u8 status, choice, equipped;
+    u32 owned, generation;
+    char detail[128];
+} WardrobeView;
+
 /* Everything a redraw reads. Zeroed before every snapshot: memcmp-safe. */
 typedef struct
 {
@@ -2331,6 +2339,7 @@ typedef struct
     u16 rows[OPT_ROWS_SHOWN];
     /* Read-only connection details, sampled only on General / Online. */
     char onlineText[3][64];
+    WardrobeView wardrobe;
     /* NUZLOCKE: the area and its status (-1 none), the chosen slot, the
      * fallen ones (a bit a slot), its texts. */
     s8 nuzStatus;
@@ -5684,6 +5693,7 @@ static bool8 DirtyRect(const ViewState *now, const ViewState *shown, Rect *r)
         probe.optPage = shown->optPage;
         probe.optSub = shown->optSub;
         memcpy(probe.onlineText, shown->onlineText, sizeof(probe.onlineText));
+        probe.wardrobe = shown->wardrobe;
     }
     /* A native view of the game's screen: its area. */
     if (now->native && now->native == shown->native)
@@ -5764,7 +5774,8 @@ static bool8 DirtyRect(const ViewState *now, const ViewState *shown, Rect *r)
             AreaRect(r);
         else if (memcmp(now->options, shown->options, sizeof(now->options)) != 0
               || memcmp(now->rows, shown->rows, sizeof(now->rows)) != 0 || now->optFocus != shown->optFocus
-              || memcmp(now->onlineText, shown->onlineText, sizeof(now->onlineText)) != 0)
+              || memcmp(now->onlineText, shown->onlineText, sizeof(now->onlineText)) != 0
+              || memcmp(&now->wardrobe, &shown->wardrobe, sizeof(now->wardrobe)) != 0)
         {
             int x0, y0, x1, y1;
 
@@ -7232,6 +7243,7 @@ static void MoveFocus(u8 *focus, u8 to)
 /* Gives the buttons back to the game once they are let go. */
 static void LeaveFocus(void)
 {
+    WardrobeClearPreview();
     sFocus = FOCUS_NONE;
     sInside = INSIDE_NONE;
     sSwallow = TRUE;
@@ -7397,6 +7409,7 @@ static void ProcessKeys(u8 mode)
     {
         if (x)
         {
+            WardrobeClearPreview();
             sInside = INSIDE_NONE;
             sFocus = sScreen;
             PlaySE(SE_SELECT);
@@ -7697,6 +7710,8 @@ static void BottomProfile(u32 frame, u8 mode, const uint64_t ticks[3], unsigned 
  */
 void CtrBottom_SoftReset(void)
 {
+    WardrobeClearPreview();
+    sWardrobeVisible = FALSE;
     sInGame = FALSE;
     memset(&sSession, 0, sizeof(sSession));
     memset(&sPlan, 0, sizeof(sPlan));
@@ -7958,6 +7973,7 @@ void CtrBottom_Frame(void)
      * or shop told it is cancelled), and the screen is drawn again. */
     if (sResumed)
     {
+        WardrobeClearPreview();
         sResumed = false;
         if (sTouch.bag)
         {
@@ -8037,6 +8053,9 @@ void CtrBottom_Frame(void)
             sForceRedraw = TRUE;
         navDrawn = drawn;
     }
+    WardrobeWatchView(mode == MODE_FIELD && sScreen == SCR_OPTION && sOptPage == CAT_GENERAL
+                      && ShownGroup(sOptPage, sOptSub)->rows == sRowsWardrobe && !sClassicMenus
+                      && !CtrVideo_BottomInUse() && !CtrVideo_BottomWhole() && FieldIdle());
     ticks[1] = CtrPlatform_Ticks();
     Snapshot(&sState, mode, pressed);
     /* Walking into another area, its name waits a few frames: the frame of

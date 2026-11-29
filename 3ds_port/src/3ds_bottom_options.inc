@@ -13,8 +13,9 @@
  * open/back cells are not shown.
  */
 
-enum { ROW_GAME, ROW_EXTRA, ROW_INFO, ROW_ONLINE };
+enum { ROW_GAME, ROW_EXTRA, ROW_INFO, ROW_ONLINE, ROW_WARDROBE };
 enum { ONLINE_STATUS, ONLINE_ROOM, ONLINE_NEARBY, ONLINE_CREATE, ONLINE_JOIN, ONLINE_LEAVE };
+enum { WARDROBE_STATUS, WARDROBE_STYLE, WARDROBE_EQUIP, WARDROBE_OWNED };
 enum { KIND_TOGGLE, KIND_VALUE, KIND_ACTION, KIND_INFO };
 
 typedef struct
@@ -62,6 +63,12 @@ static const OptRowDef sRowsOnline[] = {
     {ROW_ONLINE, ONLINE_CREATE, NULL, "CREATE ROOM"},
     {ROW_ONLINE, ONLINE_JOIN, NULL, "JOIN ROOM"},
     {ROW_ONLINE, ONLINE_LEAVE, NULL, "LEAVE ROOM"},
+};
+static const OptRowDef sRowsWardrobe[] = {
+    {ROW_WARDROBE, WARDROBE_STATUS, NULL, "PROFILE"},
+    {ROW_WARDROBE, WARDROBE_STYLE, NULL, "STYLE"},
+    {ROW_WARDROBE, WARDROBE_EQUIP, NULL, "CONFIRM STYLE"},
+    {ROW_WARDROBE, WARDROBE_OWNED, NULL, "OWNED"},
 };
 static const OptRowDef sRows3d[] = {
     GAME_ROW(OPT_VOXEL, "VOXEL 3D"),
@@ -143,6 +150,7 @@ static const OptGroupDef sGroupsGeneral[] = {
     GROUP(CTR_TEXT("INTERFACE", "INTERFAZ", "INTERFACE", "INTERFACCIA", "INTERFACE", "OBERFLÄCHE", "がめん"), sRowsUi),
     GROUP(CTR_TEXT("SYSTEM", "SISTEMA", "SYSTÈME", "SISTEMA", "SISTEMA", "SYSTEM", "システム"), sRowsSystem),
     GROUP("ONLINE", sRowsOnline),
+    GROUP("WARDROBE", sRowsWardrobe),
 };
 static const OptGroupDef sGroupsWorld[] = {
     GROUP("3D", sRows3d),
@@ -264,6 +272,69 @@ static void SnapshotOnlineOptions(ViewState *s)
     }
 }
 
+/* Selection is temporary. Only the profile acknowledgement changes the
+ * confirmed style; every way out of the wardrobe drops its local preview. */
+static u8 sWardrobeChoice;
+static bool8 sWardrobeVisible;
+
+static void WardrobeClearPreview(void)
+{
+    CtrCosmetics_ClearPreview();
+    sWardrobeChoice = CtrCosmetics_Equipped();
+}
+
+static void WardrobeWatchView(bool8 visible)
+{
+    if (visible != sWardrobeVisible)
+        WardrobeClearPreview();
+    sWardrobeVisible = visible;
+}
+
+static bool8 WardrobeRowLive(unsigned row)
+{
+    if (!FieldIdle() || MenuHelpers_IsLinkActive() || InUnionRoom())
+        return FALSE;
+    if (row == WARDROBE_STYLE)
+        return CtrCosmetics_Status() != CTR_COSMETICS_SAVING;
+    return row == WARDROBE_EQUIP && CtrCosmetics_Status() == CTR_COSMETICS_READY
+        && sWardrobeChoice < CTR_COSMETICS_COUNT
+        && (CtrCosmetics_Owned() & (1u << sWardrobeChoice))
+        && sWardrobeChoice != CtrCosmetics_Equipped();
+}
+
+static void WardrobeStep(unsigned row, bool8 back)
+{
+    if (!WardrobeRowLive(row))
+        return;
+    if (row == WARDROBE_STYLE)
+    {
+        sWardrobeChoice = (sWardrobeChoice + (back ? CTR_COSMETICS_COUNT - 1 : 1)) % CTR_COSMETICS_COUNT;
+        CtrCosmetics_Preview(sWardrobeChoice);
+    }
+    else if (row == WARDROBE_EQUIP && !back)
+    {
+        /* No optimistic equip. SAVING and the confirmed palette come from
+         * the profile client, and rejection keeps the acknowledged style. */
+        CtrCosmetics_Equip(sWardrobeChoice);
+        CtrCosmetics_ClearPreview();
+    }
+    else
+        return;
+    sForceRedraw = TRUE;
+    PlaySE(SE_SELECT);
+}
+
+static void SnapshotWardrobe(ViewState *s)
+{
+    const char *detail = CtrCosmetics_StatusText();
+    s->wardrobe.status = CtrCosmetics_Status();
+    s->wardrobe.choice = sWardrobeChoice;
+    s->wardrobe.equipped = CtrCosmetics_Equipped();
+    s->wardrobe.owned = CtrCosmetics_Owned();
+    s->wardrobe.generation = CtrCosmetics_Generation();
+    snprintf(s->wardrobe.detail, sizeof(s->wardrobe.detail), "%s", detail ? detail : "");
+}
+
 /* Whether a row exists in this build. */
 static bool8 RowExists(const OptRowDef *def)
 {
@@ -326,6 +397,9 @@ static int RowKind(const OptRow *r)
         return KIND_INFO;
     if (r->def->type == ROW_ONLINE)
         return r->def->game >= ONLINE_CREATE ? KIND_ACTION : KIND_INFO;
+    if (r->def->type == ROW_WARDROBE)
+        return r->def->game == WARDROBE_STYLE ? KIND_VALUE
+             : r->def->game == WARDROBE_EQUIP ? KIND_ACTION : KIND_INFO;
     if (r->def->type == ROW_GAME)
     {
         switch (r->def->game)
@@ -347,6 +421,8 @@ static int RowKind(const OptRow *r)
 
 static bool8 RowLive(const OptRow *r, bool8 voxel)
 {
+    if (r->def->type == ROW_WARDROBE)
+        return WardrobeRowLive(r->def->game);
     if (r->def->type == ROW_ONLINE)
         return OnlineRowLive(r->def->game);
     if (r->def->type == ROW_GAME)
@@ -371,6 +447,8 @@ static u16 RowShownValue(const OptRow *r, const u8 options[OPTION_ROWS])
         return options[r->def->game];
     if (r->def->type == ROW_ONLINE)
         return (u16)(CtrPresence_Status() * 2 + OnlineRowLive(r->def->game));
+    if (r->def->type == ROW_WARDROBE)
+        return (u16)(sWardrobeChoice * 2 + WardrobeRowLive(r->def->game));
     if (r->def->type == ROW_EXTRA)
         return ExtraShownValue(r->extra);
     return 0;
@@ -384,6 +462,8 @@ static void SnapshotOptionRows(ViewState *s)
 
     if (n && rows[0].def->type == ROW_ONLINE)
         SnapshotOnlineOptions(s);
+    if (n && rows[0].def->type == ROW_WARDROBE)
+        SnapshotWardrobe(s);
     for (int i = 0; i < n && i < OPT_ROWS_SHOWN; ++i)
         s->rows[i] = RowShownValue(&rows[i], s->options);
 }
@@ -421,6 +501,9 @@ static const u8 *OptionValue(int row, u8 value)
 /* An action's short label on its plate. */
 static const u8 *ActionLabel2(const OptRow *r)
 {
+    if (r->def->type == ROW_WARDROBE)
+        return Ascii(CtrCosmetics_Status() == CTR_COSMETICS_SAVING ? "SAVING..."
+                     : sWardrobeChoice == CtrCosmetics_Equipped() ? "EQUIPPED" : "EQUIP");
     if (r->def->type == ROW_ONLINE)
         return Ascii(r->def->game == ONLINE_CREATE ? "CREATE" : r->def->game == ONLINE_JOIN ? "JOIN"
                      : CtrPresence_Status() == CTR_PRESENCE_CONNECTING ? "CANCEL" : "LEAVE");
@@ -444,6 +527,8 @@ static const u8 *ActionLabel2(const OptRow *r)
 /* A value row's text. */
 static const u8 *RowValueText(const OptRow *r, const u8 options[OPTION_ROWS])
 {
+    if (r->def->type == ROW_WARDROBE)
+        return Ascii(CtrCosmetics_Name(sWardrobeChoice));
     if (r->def->type == ROW_GAME)
         return OptionValue(r->def->game, options[r->def->game]);
     if (r->extra->text)
@@ -509,6 +594,11 @@ static void StepGameOption(int row, bool8 back)
 /* A row stepped on (or back); an action run (`back` never runs one). */
 static void StepRow(const OptRow *r, bool8 back)
 {
+    if (r->def->type == ROW_WARDROBE)
+    {
+        WardrobeStep(r->def->game, back);
+        return;
+    }
     if (!RowLive(r, CtrSettings_Voxel()))
         return;
     if (r->def->type == ROW_ONLINE)
@@ -674,6 +764,25 @@ static void DrawOptionRow(const ViewState *s, int i, const OptRow *r, const u8 o
     bool8 pressed = live && (s->pressed == HIT_OPTION + i || s->pressed == HIT_OPTION + HIT_OPTION_BACK + i);
     u16 green = sStyle[STYLE_GREEN].fg;
 
+    if (r->def->type == ROW_WARDROBE && (r->def->game == WARDROBE_STATUS || r->def->game == WARDROBE_OWNED))
+    {
+        static const char *const states[] = {"OFFLINE", "CONNECTING...", "READY", "SAVING...", "UNAVAILABLE", "ERROR"};
+        char text[64];
+        if (r->def->game == WARDROBE_STATUS)
+            snprintf(text, sizeof(text), "PROFILE: %s", s->wardrobe.status < ARRAY_COUNT(states)
+                     ? states[s->wardrobe.status] : "UNAVAILABLE");
+        else if (s->wardrobe.status == CTR_COSMETICS_READY || s->wardrobe.status == CTR_COSMETICS_SAVING)
+        {
+            unsigned count = 0;
+            for (unsigned p = 0; p < CTR_COSMETICS_COUNT; ++p)
+                count += (s->wardrobe.owned >> p) & 1u;
+            snprintf(text, sizeof(text), "OWNED: %u OF %u STYLES", count, CTR_COSMETICS_COUNT);
+        }
+        else
+            snprintf(text, sizeof(text), "OWNED: CONNECT TO SYNC");
+        TextIn(Ascii(text), AREA_X + 2, ry, AREA_W - 4, rh, &sSmall, 'l', STYLE_INK, 6);
+        return;
+    }
     if (r->def->type == ROW_ONLINE && r->def->game < ONLINE_CREATE)
     {
         TextIn(Ascii(s->onlineText[r->def->game]), AREA_X + 2, ry, AREA_W - 4, rh, &sSmall, 'l', STYLE_INK, 6);
@@ -770,6 +879,19 @@ static void DrawOptions(const ViewState *s)
     else
         for (int i = 0; i < n; ++i)
             DrawOptionRow(s, i, &rows[i], options, voxel);
+    if (n && rows[0].def->type == ROW_WARDROBE)
+    {
+        u8 text[192];
+        const char *detail = "Overworld palette styles. Preview above; EQUIP confirms your choice.";
+        if (s->wardrobe.status == CTR_COSMETICS_OFFLINE)
+            detail = "Overworld palette styles. Preview offline; connect via ONLINE to equip.";
+        else if (s->wardrobe.status == CTR_COSMETICS_SAVING)
+            detail = "Saving your style. The confirmed outfit stays on until the server replies.";
+        else if (s->wardrobe.status == CTR_COSMETICS_ERROR || s->wardrobe.status == CTR_COSMETICS_UNAVAILABLE)
+            detail = s->wardrobe.detail[0] ? s->wardrobe.detail : "Your online profile is unavailable. Preview still works.";
+        CtrLocale_ToGame(text, sizeof(text), detail);
+        TextLines(text, AREA_X + 8, OPT_ROW_Y(4) + 2, AREA_W - 16, 14, 2, &sSmall, STYLE_GRAY, TRUE);
+    }
 }
 
 /* The options' panel on screen, for a redraw of it alone. */
@@ -790,6 +912,7 @@ static void ShowOptionGroup(u8 cat, u8 group)
         group = (u8)(ShownGroup(cat, 0) - sCats[cat].groups);
     if (cat == sOptPage && group == sOptSub)
         return;
+    WardrobeClearPreview();
     sOptPage = cat;
     sOptSub = group;
     sOptFocus = 0;
@@ -887,6 +1010,7 @@ static void OptionKeys(u16 down)
 
     if (down & B_BUTTON)
     {
+        WardrobeClearPreview();
         sInside = INSIDE_NONE;
         sFocus = SCR_OPTION;
         PlaySE(SE_SELECT);

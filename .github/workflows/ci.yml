@@ -56,6 +56,10 @@ jobs:
         run: python 3ds_port/tests/bottom_map_test.py
       - name: Online transport, TLS and relay
         run: |
+          python 3ds_port/tests/cosmetics_test.py
+          python 3ds_port/tests/cosmetics_ui_test.py
+          python 3ds_port/tests/avatar_palette_test.py
+          python 3ds_port/tests/avatar_render_test.py --sanitize
           python 3ds_port/tests/presence_test.py
           python 3ds_port/tests/presence_ui_test.py
           python 3ds_port/tests/presence_platform_test.py
@@ -89,7 +93,9 @@ jobs:
         working-directory: tools/online_relay_go
         run: go build -trimpath -o "$RUNNER_TEMP/emerald-online-relay" .
       - name: Verified TLS wire and native C client integration
-        run: EMERALD_GO_RELAY="$RUNNER_TEMP/emerald-online-relay" python3 tools/online_relay_go/test_wire.py -q
+        run: |
+          EMERALD_GO_RELAY="$RUNNER_TEMP/emerald-online-relay" python3 tools/online_relay_go/test_wire.py -q
+          EMERALD_GO_RELAY="$RUNNER_TEMP/emerald-online-relay" python3 3ds_port/tests/cosmetics_client_test.py
 
   build-3ds:
     runs-on: ubuntu-latest

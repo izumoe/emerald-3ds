@@ -23,6 +23,8 @@
 #include "port_platform.h"
 #include "3ds_log.h"
 #include "3ds_presence.h"
+#include "3ds_cosmetics.h"
+#include "3ds_avatar_palette.h"
 
 #include "3ds_video.h"
 #include "voxel_building.h"
@@ -741,6 +743,14 @@ static bool RefreshSlot(unsigned index, const struct Sprite *sprite, const struc
         memcpy(palette, CtrVideo_ExtPalette(extPalette), paletteBytes);
     else
         memcpy(palette, PLTT + 0x200 + (color256 ? 0 : sprite->oam.paletteNum * 32), paletteBytes);
+
+    /* Palette RAM is shared by unrelated sprites (including the surf
+     * mount). Recolor only the player's private decoded humanoid card. */
+    if (!color256 && obj != NULL && gSaveBlock2Ptr != NULL
+        && gPlayerAvatar.objectEventId < OBJECT_EVENTS_COUNT
+        && obj == &gObjectEvents[gPlayerAvatar.objectEventId])
+        CtrAvatarPalette_Apply(palette, palette, gSaveBlock2Ptr->playerGender,
+                               CtrCosmetics_DisplayPalette());
 
     changed = !slot->valid
            || slot->width != w || slot->height != h
@@ -1799,6 +1809,7 @@ static bool RefreshPresenceSlot(unsigned index, const CtrPresencePeer *peer, uin
     unsigned direction, anim, phase, frame, bytes;
     const struct ObjectEventGraphicsInfo *info;
     const union AnimCmd *cmd;
+    u16 palette[16];
     if (sex > 1 || state->facing < DIR_SOUTH || state->facing > DIR_EAST || state->motion > 4) return false;
     info = GetObjectEventGraphicsInfo(sPresenceGraphics[sex][kind]);
     if (!info->anims || !info->images || info->width > 32 || info->height > 32) return false;
@@ -1818,8 +1829,9 @@ static bool RefreshPresenceSlot(unsigned index, const CtrPresencePeer *peer, uin
     if (frame >= PRESENCE_FRAMES || !sPresenceArt.frameValid[sex][kind][frame]) return false;
     bytes = (unsigned)info->width * info->height / 2;
     if (bytes > PRESENCE_FRAME_BYTES) return false;
+    CtrAvatarPalette_Apply(palette, sPresenceArt.palette[sex], sex, peer->palette);
     return RefreshPresencePixels(index, info->width, info->height,
-        sPresenceArt.pixels[sex][kind][frame], sPresenceArt.palette[sex], cmd->frame.hFlip, cmd->frame.vFlip,
+        sPresenceArt.pixels[sex][kind][frame], palette, cmd->frame.hFlip, cmd->frame.vFlip,
         FootPadOf(sPresenceArt.pixels[sex][kind][0], info->width, info->height), atlas);
 }
 

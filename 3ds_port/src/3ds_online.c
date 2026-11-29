@@ -19,6 +19,7 @@
 #include <unistd.h>
 #include <mbedtls/ssl.h>
 #include <mbedtls/x509_crt.h>
+#include <mbedtls/sha256.h>
 #ifdef __3DS__
 #include <3ds.h>
 #include <malloc.h>
@@ -68,6 +69,12 @@ struct OnlineState {
     unsigned eventHead, eventCount;
     struct Tx tx[QUEUE_SIZE];
     unsigned txHead, txCount;
+    uint8_t cosmeticsCaps, tlsVerified, cosmeticsAuth;
+    uint8_t trustHash[32];
+    struct Tx cosmeticsTx;
+    uint8_t cosmeticsDirty;
+    struct OnlineCosmeticsState cosmeticsStates[8];
+    unsigned cosmeticsHead, cosmeticsCount;
 };
 static struct OnlineState sO;
 
@@ -77,6 +84,7 @@ struct Connection {
     mbedtls_ssl_config config;
     mbedtls_x509_crt ca;
     int tlsInitialized, psReady;
+    uint8_t trustHash[32];
 };
 static void Lock(void)
 {
@@ -119,6 +127,8 @@ static uint32_t Read32(const uint8_t *p)
 {
     return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
 }
+static void Write32(uint8_t *p, uint32_t n)
+{ p[0]=n>>24; p[1]=n>>16; p[2]=n>>8; p[3]=n; }
 static int SequenceNewer(uint32_t next, uint32_t previous)
 {
     uint32_t delta = next - previous;
@@ -235,6 +245,7 @@ static int StartTls(struct Connection *c, const struct OnlineLinkConfig *cfg, ui
     if (!data) { fclose(file); return 0; }
     if (fread(data, 1, size, file) != (size_t)size) { free(data); fclose(file); return 0; }
     fclose(file); data[size] = 0;
+    if (mbedtls_sha256(data,(size_t)size,c->trustHash,0)) { free(data); return 0; }
     result = mbedtls_x509_crt_parse(&c->ca, data, size + (data[0] == '-' ? 1 : 0));
     free(data);
     if (result) { ONLINE_LOG("online: CA parse failed %d", result); return 0; }
@@ -426,6 +437,27 @@ static int HandleFrame(const uint8_t *body, unsigned len, uint32_t epoch,
             }
         }
     } else if (sO.state != SESSION_IN) ok = 0;
+    else if (cfg->cosmetics && !sO.cosmeticsCaps) {
+        if (body[0] != ONLINE_MSG_CAPS || len != 3 || body[1] != ONLINE_COSMETICS_SCHEMA || body[2] > 1) ok = 0;
+        else sO.cosmeticsCaps = body[2] && sO.tlsVerified ? 2 : 1;
+    } else if (body[0] == ONLINE_MSG_PROFILE_STATE) {
+        if (!cfg->cosmetics || sO.cosmeticsCaps != 2 || !sO.cosmeticsAuth
+            || len != ONLINE_COSMETICS_STATE_SIZE + 1 || body[1] != 1 || body[2] > 7
+            || body[15] >= ONLINE_COSMETICS_COUNT || (Read32(body+11) & ~15u)
+            || (!body[2] && !(Read32(body+11) & (1u << body[15]))) || sO.cosmeticsCount == 8) ok = 0;
+        else {
+            struct OnlineCosmeticsState *state = &sO.cosmeticsStates[(sO.cosmeticsHead+sO.cosmeticsCount)%8];
+            state->status=body[2]; state->request=Read32(body+3); state->revision=Read32(body+7);
+            state->owned=Read32(body+11); state->equipped=body[15]; sO.cosmeticsCount++;
+            state->lastRequest=Read32(body+16);
+            if (!state->request) sO.cosmeticsAuth = state->status ? 1 : 2;
+        }
+    } else if (body[0] == ONLINE_MSG_APPEARANCE) {
+        struct PresenceSlot *presence = len == ONLINE_COSMETICS_APPEARANCE_SIZE + 1 ? PresencePeer(Read16(body+2)) : NULL;
+        if (!cfg->cosmetics || !sO.cosmeticsCaps || !presence || body[1] != 1
+            || (body[4] == 1 && body[5] >= ONLINE_COSMETICS_COUNT)) ok = 0;
+        else presence->latest.palette = body[4] == 1 ? body[5] : 0;
+    }
     else if (body[0] == ONLINE_MSG_PEER_JOIN) {
         id = len == 3 ? Read16(body + 1) : 0;
         if (sO.kind == ONLINE_ACTIVITY_OVERWORLD) {
@@ -516,6 +548,8 @@ static void EndSession(uint32_t epoch, uint8_t error)
         memset(sO.peers, 0, sizeof(sO.peers));
         memset(sO.presencePeers, 0, sizeof(sO.presencePeers));
         sO.presenceValid = sO.presenceDirty = 0;
+        sO.cosmeticsCaps=sO.cosmeticsAuth=sO.cosmeticsDirty=sO.tlsVerified=0;
+        sO.cosmeticsHead=sO.cosmeticsCount=0;
         sO.self = 0; sO.txHead = sO.txCount = 0; sO.advertDirty = 0;
         sO.generation++; sO.room[0] = 0;
         if (sO.quit || sO.leave) { sO.state = SESSION_NONE; sO.error = ONLINE_LINK_ERROR_NONE; }
@@ -573,7 +607,8 @@ static void RunSession(const struct OnlineLinkConfig *cfg, uint8_t kind, uint32_
     }
 #endif
     if (!OpenConnection(&c, cfg, epoch, &error)) goto done;
-    body[0] = ONLINE_MSG_HELLO; body[1] = ONLINE_PROTOCOL_VERSION;
+    Lock(); if (sO.epoch==epoch) { sO.tlsVerified=c.secure; memcpy(sO.trustHash,c.trustHash,32); } Unlock();
+    body[0] = ONLINE_MSG_HELLO; body[1] = cfg->cosmetics ? ONLINE_PROTOCOL_COSMETICS_VERSION : ONLINE_PROTOCOL_VERSION;
     body[2] = cfg->action; body[3] = kind; body[4] = cfg->capacity;
     memcpy(body + 5, sO.build, ONLINE_BUILD_ID_SIZE);
     body[37] = cfg->rules >> 24; body[38] = cfg->rules >> 16;
@@ -586,10 +621,12 @@ static void RunSession(const struct OnlineLinkConfig *cfg, uint8_t kind, uint32_
         struct Tx tx;
         int outgoing = 0, pong = 0, n;
         uint32_t now = Now();
-        uint8_t state;
+        uint8_t state, caps;
         Lock();
-        state = sO.state;
-        if (state == SESSION_IN && sO.kind == ONLINE_ACTIVITY_OVERWORLD && sO.presenceDirty) {
+        state = sO.state; caps=sO.cosmeticsCaps;
+        if (state == SESSION_IN && sO.cosmeticsDirty) {
+            tx=sO.cosmeticsTx; sO.cosmeticsDirty=0; outgoing=1;
+        } else if (state == SESSION_IN && sO.kind == ONLINE_ACTIVITY_OVERWORLD && sO.presenceDirty) {
             tx.body[0] = ONLINE_MSG_PRESENCE;
             memcpy(tx.body + 1, sO.presence, ONLINE_PRESENCE_CLIENT_SIZE);
             tx.len = ONLINE_PRESENCE_CLIENT_SIZE + 1; sO.presenceDirty = 0; outgoing = 1;
@@ -606,7 +643,7 @@ static void RunSession(const struct OnlineLinkConfig *cfg, uint8_t kind, uint32_
         }
         Unlock();
         if (outgoing && !SendFrame(&c, tx.body, tx.len, epoch)) { error = ONLINE_LINK_ERROR_DISCONNECTED; break; }
-        if ((state == SESSION_SEARCHING && now - started > HELLO_TIMEOUT_MS) || now - lastRead > IDLE_TIMEOUT_MS) {
+        if (((state == SESSION_SEARCHING || (cfg->cosmetics && !caps)) && now - started > HELLO_TIMEOUT_MS) || now - lastRead > IDLE_TIMEOUT_MS) {
             error = ONLINE_LINK_ERROR_TIMEOUT; break;
         }
         if (have && now - frameStarted > IO_TIMEOUT_MS) {
@@ -711,7 +748,7 @@ int OnlineLink_Configure(const struct OnlineLinkConfig *cfg)
     if (!sO.ready || !cfg) return 0;
     valid = memchr(cfg->host, 0, sizeof(cfg->host)) && memchr(cfg->serverName, 0, sizeof(cfg->serverName))
         && memchr(cfg->caPath, 0, sizeof(cfg->caPath)) && memchr(cfg->code, 0, sizeof(cfg->code));
-    if (!sO.validBuild || !valid || !cfg->port || cfg->action > 1 || cfg->insecureLoopback > 1
+    if (!sO.validBuild || !valid || !cfg->port || cfg->action > 1 || cfg->insecureLoopback > 1 || cfg->cosmetics > 1
         || (cfg->capacity != 2 && cfg->capacity != ONLINE_OVERWORLD_VIEW_MAX)
         || inet_pton(AF_INET, cfg->host, &ip) != 1 || (cfg->action && !CodeValid(cfg->code))
         || (cfg->insecureLoopback && (ntohl(ip.s_addr) >> 24) != 127)
@@ -727,7 +764,7 @@ void OnlineLink_StartSession(uint8_t kind)
 {
     if (!sO.ready) return;
     Lock();
-    if (!sO.configured || !((kind == 2 && sO.config.capacity == 2)
+    if (!sO.configured || !((kind == 2 && sO.config.capacity == 2 && !sO.config.cosmetics)
         || (kind == ONLINE_ACTIVITY_OVERWORLD && sO.config.capacity == ONLINE_OVERWORLD_VIEW_MAX))) {
         sO.error = ONLINE_LINK_ERROR_CONFIG; sO.state = SESSION_FAILED; Unlock(); return;
     }
@@ -737,6 +774,8 @@ void OnlineLink_StartSession(uint8_t kind)
     memset(sO.peers, 0, sizeof(sO.peers)); memset(sO.advert, 0, sizeof(sO.advert));
     memset(sO.presencePeers, 0, sizeof(sO.presencePeers));
     sO.presenceValid = sO.presenceDirty = 0;
+    sO.cosmeticsCaps=sO.cosmeticsAuth=sO.cosmeticsDirty=sO.tlsVerified=0;
+    sO.cosmeticsHead=sO.cosmeticsCount=0;
     sO.advertDirty = 1; sO.requested = 1; sO.state = SESSION_SEARCHING;
     Unlock();
 }
@@ -748,6 +787,8 @@ void OnlineLink_LeaveSession(void)
         sO.leave = 1;
         memset(sO.presencePeers, 0, sizeof(sO.presencePeers));
         sO.presenceValid = sO.presenceDirty = 0;
+        sO.cosmeticsCaps=sO.cosmeticsAuth=sO.cosmeticsDirty=0;
+        sO.cosmeticsHead=sO.cosmeticsCount=0;
         if (sO.requested) { sO.requested = 0; sO.state = SESSION_NONE; sO.generation++; }
     }
     Unlock();
@@ -838,4 +879,51 @@ int OnlineLink_GetPresence(struct OnlinePresencePeer *out, int max)
             if (sO.presencePeers[i].member && sO.presencePeers[i].hasSnapshot)
                 out[n++] = sO.presencePeers[i].latest;
     Unlock(); return n;
+}
+
+uint8_t OnlineLink_CosmeticsCapabilities(void)
+{
+    uint8_t value=0;
+    if (!sO.ready) return 0;
+    Lock(); if (sO.state==SESSION_IN && !sO.leave) value=sO.cosmeticsCaps; Unlock(); return value;
+}
+uint8_t OnlineLink_CosmeticsTrustHash(uint8_t out[32])
+{
+    uint8_t ok=0;
+    if (!sO.ready || !out) return 0;
+    Lock(); if (sO.state==SESSION_IN && sO.tlsVerified && !sO.leave) { memcpy(out,sO.trustHash,32); ok=1; } Unlock(); return ok;
+}
+uint8_t OnlineLink_CosmeticsAuthenticate(uint8_t action, const uint8_t id[16], const uint8_t secret[32])
+{
+    uint8_t ok=0;
+    if (!sO.ready || !id || !secret || action>1) return 0;
+    Lock();
+    if (sO.state==SESSION_IN && !sO.leave && sO.cosmeticsCaps==2 && sO.tlsVerified && !sO.cosmeticsDirty) {
+        struct Tx *tx=&sO.cosmeticsTx;
+        tx->body[0]=ONLINE_MSG_PROFILE_AUTH; tx->body[1]=1; tx->body[2]=action;
+        memcpy(tx->body+3,id,16); memcpy(tx->body+19,secret,32);
+        tx->len=ONLINE_COSMETICS_AUTH_SIZE+1; sO.cosmeticsAuth=1; sO.cosmeticsDirty=1; ok=1;
+    }
+    Unlock(); return ok;
+}
+uint8_t OnlineLink_CosmeticsEquip(uint32_t request, uint32_t revision, uint8_t palette)
+{
+    uint8_t ok=0;
+    if (!sO.ready || !request || palette>=ONLINE_COSMETICS_COUNT) return 0;
+    Lock();
+    if (sO.state==SESSION_IN && !sO.leave && sO.cosmeticsCaps==2 && sO.tlsVerified && sO.cosmeticsAuth==2 && !sO.cosmeticsDirty) {
+        struct Tx *tx=&sO.cosmeticsTx;
+        tx->body[0]=ONLINE_MSG_PROFILE_EQUIP; tx->body[1]=1;
+        Write32(tx->body+2,request); Write32(tx->body+6,revision); tx->body[10]=palette;
+        tx->len=ONLINE_COSMETICS_EQUIP_SIZE+1; sO.cosmeticsDirty=1; ok=1;
+    }
+    Unlock(); return ok;
+}
+uint8_t OnlineLink_CosmeticsPoll(struct OnlineCosmeticsState *out)
+{
+    uint8_t ok=0;
+    if (!sO.ready || !out) return 0;
+    Lock();
+    if (sO.cosmeticsCount) { *out=sO.cosmeticsStates[sO.cosmeticsHead]; sO.cosmeticsHead=(sO.cosmeticsHead+1)%8; sO.cosmeticsCount--; ok=1; }
+    Unlock(); return ok;
 }

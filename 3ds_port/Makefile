@@ -53,6 +53,7 @@ SOURCES += src/3ds_corner_art.c
 SOURCES += src/3ds_dex_top.c
 # Nearby and online transports for the original wireless link activities.
 SOURCES += src/3ds_local.c src/3ds_nearby.c src/3ds_online.c src/3ds_online_config.c src/3ds_online_ui.c
+SOURCES += src/3ds_cosmetics.c src/3ds_avatar_palette.c
 MBEDTLS_DIR := third_party/mbedtls
 MBEDTLS_LIB := build/mbedtls/libmbedtls.a
 CPPFLAGS += -I$(MBEDTLS_DIR) -I$(MBEDTLS_DIR)/include -DMBEDTLS_CONFIG_FILE=\"emerald_config.h\"
@@ -454,6 +455,11 @@ verify-video: build/video_decode_test.exe
 .PHONY: verify-online
 verify: verify-online
 verify-online:
+	"$(PYTHON)" tests/cosmetics_test.py
+	"$(PYTHON)" tests/cosmetics_client_test.py
+	"$(PYTHON)" tests/cosmetics_ui_test.py
+	"$(PYTHON)" tests/avatar_palette_test.py
+	"$(PYTHON)" tests/avatar_render_test.py
 	"$(PYTHON)" tests/presence_test.py
 	"$(PYTHON)" tests/presence_ui_test.py
 	"$(PYTHON)" tests/presence_platform_test.py

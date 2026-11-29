@@ -443,6 +443,17 @@ class ProtocolHeaderTests(unittest.TestCase):
 
 
 class PresenceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_v2_world_negotiates_no_profiles_and_keeps_v1_compatible(self):
+        await self.restart(interest_hz=0.1)
+        host, code = await self.host(kind=7, capacity=40, version=2)
+        self.assertEqual(await host.recv(r.PROFILE_CAPS), b"\x01\x00")
+        guest, _ = await self.join(code, kind=7, capacity=40)
+        await self.publish(host, presence())
+        await self.publish(guest, presence())
+        self.relay.update_interest()
+        self.assertEqual((await self.initial_interest(host, {2}))[2], presence())
+        self.assertEqual((await self.initial_interest(guest, {1}))[1], presence())
+
     asyncSetUp = RelayTests.asyncSetUp
     asyncTearDown = RelayTests.asyncTearDown
     restart = RelayTests.restart

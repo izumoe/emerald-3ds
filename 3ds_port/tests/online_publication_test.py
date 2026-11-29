@@ -25,6 +25,10 @@ def secret_labels(items):
 
 
 def main():
+    # Credential slots are forbidden even when renamed or copied outside
+    # their normal runtime directory, in both source and release archives.
+    assert 'trainer profile credentials' in secret_labels(
+        findings('copied-profile.bin', b'EMCOSM1\0' + bytes(140)))
     name = '3ds_port/third_party/mbedtls/library/pk_internal.h'
     original = (ROOT / name).read_bytes()
     assert name in audit.PUBLIC_PEM_DELIMITERS
@@ -58,6 +62,7 @@ def main():
     paths = [ROOT / '3ds_port/src/3ds_online.c',
              ROOT / '3ds_port/src/3ds_local.c',
              ROOT / '3ds_port/src/3ds_presence.c',
+             ROOT / '3ds_port/src/3ds_cosmetics.c',
              ROOT / 'tools/online_relay/relay.py']
     paths.extend((ROOT / 'tools/online_relay_go').rglob('*.go'))
     vendor = ROOT / '3ds_port/third_party/mbedtls'
