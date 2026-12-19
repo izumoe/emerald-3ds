@@ -107,21 +107,27 @@ def apply_relief(relief, selected=None):
     if LILY in wanted:
         lily_id = vf.layout_index(LILY)
         cells = relief['layouts'][lily_id]['cells']
-        for x in (11, 12):
-            _guard_row(cells, x, 7, (64, 64, 64, 64, 64))
-            _guard_row(cells, x, 8, (64, 60, 56, 52, 48))
-        for y in (7, 8):
-            for x in (10, 11, 12, 13):
-                original = cells[(x, y)]
-                result = []
-                for j in range(5):
-                    target = 64 - 2 * ((y-7)*4 + j)
-                    for i in range(5):
-                        edge = original[j*5 + (4 if x == 10 else 0)]
-                        factor = i/4 if x == 10 else (4-i)/4 if x == 13 else 1.
-                        value = target if x in (11, 12) else original[j*5+i] + (target-edge)*factor
-                        result.append(round(value/2)*2)  # this layout stores 2-pixel units
-                cells[(x, y)] = result
+        already_ramped = all(
+            cells.get((x, 7)) == [h for h in (64, 62, 60, 58, 56) for _ in range(5)]
+            and cells.get((x, 8)) == [h for h in (56, 54, 52, 50, 48) for _ in range(5)]
+            for x in (11, 12)
+        )
+        if not already_ramped:
+            for x in (11, 12):
+                _guard_row(cells, x, 7, (64, 64, 64, 64, 64))
+                _guard_row(cells, x, 8, (64, 60, 56, 52, 48))
+            for y in (7, 8):
+                for x in (10, 11, 12, 13):
+                    original = cells[(x, y)]
+                    result = []
+                    for j in range(5):
+                        target = 64 - 2 * ((y-7)*4 + j)
+                        for i in range(5):
+                            edge = original[j*5 + (4 if x == 10 else 0)]
+                            factor = i/4 if x == 10 else (4-i)/4 if x == 13 else 1.
+                            value = target if x in (11, 12) else original[j*5+i] + (target-edge)*factor
+                            result.append(round(value/2)*2)  # this layout stores 2-pixel units
+                    cells[(x, y)] = result
         _blend_depths(relief, LILY, (10, 7, 14, 9), (2, 2, 2, 2), 56)
 
     if MOSS in wanted:
