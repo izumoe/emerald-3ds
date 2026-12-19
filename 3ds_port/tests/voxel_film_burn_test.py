@@ -8,7 +8,8 @@ from voxel_runtime_test import function
 
 ROOT = Path(__file__).resolve().parents[1]
 voxel = (ROOT / 'src/voxel/ctr_voxel.c').read_text()
-video = (ROOT / 'src/3ds_video.c').read_text()
+from video_text import read_video
+video = read_video()
 prelude = r'''
 #include <assert.h>
 #include <math.h>

@@ -3,7 +3,7 @@ from pathlib import Path
 import subprocess, tempfile
 root = Path(__file__).resolve().parents[2]
 rel = Path('data/maps/SootopolisCity/scripts.inc')
-patch = root / 'patches/pokeemerald/0146-sootopolis-resolution-camera.patch'
+patch = root / 'patches/pokeemerald/0171-sootopolis-resolution-camera.patch'
 with tempfile.TemporaryDirectory() as tmp:
     target = Path(tmp) / rel; target.parent.mkdir(parents=True)
     target.write_bytes((root / 'build/production' / rel).read_bytes())

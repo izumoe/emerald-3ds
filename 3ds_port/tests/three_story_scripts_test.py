@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory() as tmp:
  # below concerns the scene scripts, so leave those shared files intact.
  subprocess.run(['git','apply','--reverse','--exclude=data/specials.inc',
                  '--exclude=asm/macros/event.inc',
-                 str(root/'patches/pokeemerald/0088-woods-roxanne-wally-cameras.patch')],cwd=b,check=True)
+                 str(root/'patches/pokeemerald/0113-woods-roxanne-wally-cameras.patch')],cwd=b,check=True)
  for n in files:
   old=(b/n).read_text();new=(u/n).read_text()
   assert cpp(old)==cpp(new),n

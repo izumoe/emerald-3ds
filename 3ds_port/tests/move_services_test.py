@@ -101,7 +101,7 @@ def run_script(added, prefix, entry, *, accept=True, confirm=True, scales=1, cho
 
 
 def main():
-    patch = (ROOT.parent / 'patches/pokeemerald/0160-field-quality-of-life.patch').read_text()
+    patch = (ROOT.parent / 'patches/pokeemerald/0185-field-quality-of-life.patch').read_text()
     added = '\n'.join(line[1:] for line in patch.splitlines()
                       if line.startswith('+') and not line.startswith('+++'))
     assert 'setflag FLAG_UNUSED_0x919' in added

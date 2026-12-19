@@ -6,7 +6,8 @@ import tempfile
 from voxel_runtime_test import function
 
 ROOT = Path(__file__).resolve().parents[1]
-video = (ROOT / 'src/3ds_video.c').read_text()
+from video_text import read_video
+video = read_video()
 source = r'''
 #include <assert.h>
 #include <math.h>
@@ -43,6 +44,7 @@ static void C3D_TexDelete(C3D_Tex *t) { ++deleteCalls; t->data = NULL; }
 static void C3D_TexSetFilter(C3D_Tex *t, int a, int b) { (void)t; (void)a; (void)b; }
 static void C3D_TexSetWrap(C3D_Tex *t, int a, int b) { (void)t; (void)a; (void)b; }
 static void C3D_TexFlush(C3D_Tex *t) { (void)t; ++flushCalls; }
+static void TexFilled(C3D_Tex *t) { C3D_TexFlush(t); }
 static unsigned CtrVideo_Texel(unsigned x, unsigned y, unsigned dim) { return y * dim + x; }
 static unsigned long linearSpaceFree(void) { return 100000; }
 static void CtrLog_Write(int level, const char *message, ...) { (void)level; (void)message; }

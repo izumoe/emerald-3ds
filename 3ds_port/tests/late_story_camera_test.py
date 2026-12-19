@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-patches = ['0106-late-story-camera-pass.patch', '0107-league-hideouts-camera-pass.patch', '0108-harbor-space-pillar-cameras.patch', '0109-mossdeep-twins-camera.patch', '0110-seafloor-cavern-camera.patch', '0111-finale-conversations-camera.patch', '0112-champion-procession-camera.patch']
+patches = ['0131-late-story-camera-pass.patch', '0132-league-hideouts-camera-pass.patch', '0133-harbor-space-pillar-cameras.patch', '0134-mossdeep-twins-camera.patch', '0135-seafloor-cavern-camera.patch', '0136-finale-conversations-camera.patch', '0137-champion-procession-camera.patch']
 
 def cpp(text, port=False):
     return subprocess.check_output(['cpp', '-P', '-x', 'c'] + (['-DPORT_BRIDGE'] if port else []) + ['-'], input=text.encode()).decode()

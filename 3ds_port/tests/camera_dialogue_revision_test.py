@@ -12,11 +12,11 @@ with tempfile.TemporaryDirectory() as tmp:
  t=Path(tmp)
  for rel in paths:
   p=t/rel;p.parent.mkdir(parents=True,exist_ok=True);p.write_text((root/'build/upstream'/rel).read_text())
- for patch in ['0115-camera-conversation-rhythm.patch','0117-wallace-lens-scene.patch']:
+ for patch in ['0140-camera-conversation-rhythm.patch','0142-wallace-lens-scene.patch']:
   args=['git','apply']+['--include='+p for p in paths]+[str(root/'patches/pokeemerald'/patch)]
   subprocess.run(args,cwd=t,check=True)
  before={p:(t/p).read_text() for p in paths}
- for patch in ['0118-wallace-midpoint.patch','0119-conversation-focus-pass.patch']:
+ for patch in ['0143-wallace-midpoint.patch','0144-conversation-focus-pass.patch']:
   f=str(root/'patches/pokeemerald'/patch);subprocess.run(['git','apply','--check',f],cwd=t,check=True);subprocess.run(['git','apply',f],cwd=t,check=True)
  for p in paths:
   after=(t/p).read_text();assert cpp(before[p],False)==cpp(after,False),p

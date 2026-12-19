@@ -1,7 +1,7 @@
 """Check arrival triggers and vanilla behavior without requiring the SDK."""
 from pathlib import Path
 import subprocess,tempfile
-root=Path(__file__).resolve().parents[2];patch=root/'patches/pokeemerald/0128-mauville-arrival.patch'
+root=Path(__file__).resolve().parents[2];patch=root/'patches/pokeemerald/0153-mauville-arrival.patch'
 paths=['data/maps/MauvilleCity/scripts.inc']
 def cpp(s):return subprocess.check_output(['cpp','-w','-P','-x','c','-'],input=s.encode()).decode()
 with tempfile.TemporaryDirectory() as tmp:

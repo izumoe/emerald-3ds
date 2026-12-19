@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-patch = root / 'patches/pokeemerald/0137-waterfall-granite-arrivals.patch'
+patch = root / 'patches/pokeemerald/0162-waterfall-granite-arrivals.patch'
 names = ('EverGrandeCity', 'GraniteCave_1F')
 with tempfile.TemporaryDirectory() as tmp:
     folder = Path(tmp)

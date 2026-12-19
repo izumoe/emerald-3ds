@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-patch = root / 'patches/pokeemerald/0115-camera-conversation-rhythm.patch'
+patch = root / 'patches/pokeemerald/0140-camera-conversation-rhythm.patch'
 paths = re.findall(r'^\+\+\+ b/(.+)$', patch.read_text(), re.M)
 assert len(paths) == len(set(paths)) == 18, paths
 

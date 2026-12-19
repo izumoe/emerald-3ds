@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for f in files:
         (before / f).parent.mkdir(parents=True, exist_ok=True)
         (before / f).write_bytes((root/'build/upstream'/f).read_bytes())
-    subprocess.run(['git','apply','--reverse',str(root/'patches/pokeemerald/0093-midgame-gym-cameras.patch')], cwd=before, check=True)
+    subprocess.run(['git','apply','--reverse',str(root/'patches/pokeemerald/0118-midgame-gym-cameras.patch')], cwd=before, check=True)
     for f, (m,n,t) in zip(files,names):
         old=(before/f).read_text();new=(root/'build/upstream'/f).read_text()
         assert preprocess(old)==preprocess(new),m

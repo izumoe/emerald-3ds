@@ -6,11 +6,11 @@ import tempfile
 
 root = Path(__file__).resolve().parents[2]
 cases = [
-    ('data/maps/PetalburgCity_Gym/scripts.inc', '0103-norman-surf-camera.patch'),
-    ('data/maps/PetalburgCity_WallysHouse/scripts.inc', '0103-norman-surf-camera.patch'),
-    ('data/maps/LavaridgeTown/scripts.inc', '0104-lavaridge-rival-camera.patch'),
-    ('data/maps/Route104_MrBrineysHouse/scripts.inc', '0105-briney-voyage-camera.patch'),
-    ('data/maps/Route104/scripts.inc', '0113-briney-voyage-camera.patch'),
+    ('data/maps/PetalburgCity_Gym/scripts.inc', '0128-norman-surf-camera.patch'),
+    ('data/maps/PetalburgCity_WallysHouse/scripts.inc', '0128-norman-surf-camera.patch'),
+    ('data/maps/LavaridgeTown/scripts.inc', '0129-lavaridge-rival-camera.patch'),
+    ('data/maps/Route104_MrBrineysHouse/scripts.inc', '0130-briney-voyage-camera.patch'),
+    ('data/maps/Route104/scripts.inc', '0138-briney-voyage-camera.patch'),
 ]
 
 def cpp(text, port=False):

@@ -9,8 +9,8 @@ def story(s):
  return [x.strip() for x in s.splitlines() if x.strip() and not x.strip().startswith(('camera_','waitcamera','@'))]
 with tempfile.TemporaryDirectory() as tmp:
  p=Path(tmp)/rel;p.parent.mkdir(parents=True);p.write_text((root/'build/upstream'/rel).read_text())
- subprocess.run(['git','apply','--include='+rel,str(root/'patches/pokeemerald/0115-camera-conversation-rhythm.patch')],cwd=tmp,check=True)
- before=p.read_text();patch=root/'patches/pokeemerald/0117-wallace-lens-scene.patch'
+ subprocess.run(['git','apply','--include='+rel,str(root/'patches/pokeemerald/0140-camera-conversation-rhythm.patch')],cwd=tmp,check=True)
+ before=p.read_text();patch=root/'patches/pokeemerald/0142-wallace-lens-scene.patch'
  subprocess.run(['git','apply','--check',str(patch)],cwd=tmp,check=True)
  subprocess.run(['git','apply',str(patch)],cwd=tmp,check=True)
  after=p.read_text()

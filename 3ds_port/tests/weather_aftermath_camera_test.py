@@ -5,7 +5,7 @@ import tempfile
 
 root = Path(__file__).resolve().parents[2]
 rel = Path('data/maps/SootopolisCity/scripts.inc')
-patch = root / 'patches/pokeemerald/0141-sootopolis-leader-aftermath.patch'
+patch = root / 'patches/pokeemerald/0166-sootopolis-leader-aftermath.patch'
 with tempfile.TemporaryDirectory() as tmp:
     folder = Path(tmp)
     target = folder / rel

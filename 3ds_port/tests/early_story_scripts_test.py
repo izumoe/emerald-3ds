@@ -9,7 +9,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for name in files:
         p=before/name;p.parent.mkdir(parents=True,exist_ok=True)
         p.write_bytes((upstream/name).read_bytes())
-    subprocess.run(['git','apply','--reverse',str(root/'patches/pokeemerald/0086-early-story-cameras.patch')],cwd=before,check=True)
+    subprocess.run(['git','apply','--reverse',str(root/'patches/pokeemerald/0111-early-story-cameras.patch')],cwd=before,check=True)
     for name in files:
         old=(before/name).read_text();new=(upstream/name).read_text()
         map_info=json.loads((upstream/Path(name).parent/'map.json').read_text())

@@ -2,7 +2,7 @@
 from pathlib import Path
 import json,re,subprocess,tempfile
 root=Path(__file__).resolve().parents[2]; manifest=json.loads((root/'3ds_port/tests/story_dialogue_beats_manifest.json').read_text());assert len(manifest)==27
-patches=['0122-story-dialogue-beats.patch','0123-gym-dialogue-beats.patch','0124-major-dialogue-beats.patch','0125-early-dialogue-beats.patch','0126-choice-dialogue-beats.patch','0127-wattson-wall-framing.patch']
+patches=['0147-story-dialogue-beats.patch','0148-gym-dialogue-beats.patch','0149-major-dialogue-beats.patch','0150-early-dialogue-beats.patch','0151-choice-dialogue-beats.patch','0152-wattson-wall-framing.patch']
 def cpp(s,port):return subprocess.check_output(['cpp','-w','-P','-x','c']+(['-DPORT_BRIDGE'] if port else [])+['-'],input=s.encode()).decode()
 def text(s,label):
  m=re.search(r'^'+re.escape(label)+r':\n((?:\s*\.string .*\n)+)',s,re.M);assert m,label

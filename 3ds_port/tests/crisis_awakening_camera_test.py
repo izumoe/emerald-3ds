@@ -3,7 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 root = Path(__file__).resolve().parents[2]
-cases = [('SkyPillar_Top', '0143-sky-pillar-awakening-camera'), ('SeafloorCavern_Room9', '0144-seafloor-awakening-camera'), ('SootopolisCity', '0145-wallace-thanks-camera')]
+cases = [('SkyPillar_Top', '0168-sky-pillar-awakening-camera'), ('SeafloorCavern_Room9', '0169-seafloor-awakening-camera'), ('SootopolisCity', '0170-wallace-thanks-camera')]
 for name, patchname in cases:
     rel = Path('data/maps') / name / 'scripts.inc'
     patch = root / 'patches/pokeemerald' / (patchname + '.patch')

@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 root = Path(__file__).resolve().parents[2]
 rel = Path('data/maps/MagmaHideout_4F/scripts.inc')
-patch = root / 'patches/pokeemerald/0148-magma-groudon-camera.patch'
+patch = root / 'patches/pokeemerald/0173-magma-groudon-camera.patch'
 with tempfile.TemporaryDirectory() as tmp:
     target = Path(tmp) / rel; target.parent.mkdir(parents=True)
     target.write_bytes((root / 'build/production' / rel).read_bytes())

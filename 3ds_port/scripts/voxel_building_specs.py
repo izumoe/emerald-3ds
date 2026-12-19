@@ -45,7 +45,7 @@ import voxel_fortree  # noqa: E402
 import voxel_weather_institute  # noqa: E402
 import voxel_interior_meshes  # noqa: E402
 
-from voxel_building import (Band, ProjCanopy, ProjDome, ProjHull, ProjLathe, ProjSection, BakedLathe, VoxelLathe, Card, Grown, PlanHip, PlanPrism, PlanPyramid, PlatePrism, SectionPrism, Cylinder, Frustum, HeightSolid, HipRoof, Mound, PlainWall, Prism, Proj,
+from voxel_building import (Band, Banded, ProjCanopy, ProjDome, ProjHull, ProjLathe, ProjSection, BakedLathe, VoxelLathe, Card, Grown, PlanHip, PlanPrism, PlanPyramid, PlatePrism, SectionPrism, Cylinder, Frustum, HeightSolid, HipRoof, Mound, PlainWall, Prism, Proj,
                             Strip, Tile, Vault, Volume, Walls, clip, own_bands, _unit, strip_face,
                             LayoutArt, anim_frame,
                             SHADE_ART, SHADE_BACK, SHADE_EAST, SHADE_WEST)
@@ -1361,6 +1361,14 @@ def battle_tent(art):
 # mainsail behind it.
 # the harbour bollard's profile, (y, radius) from its foot
 BOLLARD = [(0, 6.5), (2, 6), (5, 6), (6, 5.5), (7, 7), (8.5, 7), (9, 4), (11, 0)]
+# Lilycove's beacon (art 16x32, its foot at v 27), the same way on a plan
+# half as deep as wide: a drum on the ground (r 7), a post (r 4.5), the
+# gallery flaring to r 8 at y 14, the lamp (r 4) domed on it, 27 high in
+# all. Fitted to the drawing's outline row by row: at 45 degrees it covers
+# exactly the drawn pixels of every row.
+BEACON = [(0, 6), (2, 7), (4, 7), (6, 4.5), (10, 4.5), (12, 6.5), (14, 8), (16, 7.5), (18, 6),
+          (20, 4), (22, 4), (24, 2.5), (26, 1), (27, 0)]
+BEACON_Z = 25
 BOAT_Z = 35
 # the sails (x, y) in the keel's plane, and the mast (x0, x1, y0, y1)
 BOAT_SAILS = [[(27, 33), (9, 12), (27, 12)], [(32, 32), (44, 11), (32, 11)]]
@@ -1616,78 +1624,188 @@ def sootopolis_parts(volume, depth, step=1, cell=2, side=(2, 8)):
     return parts
 
 
+# The round bush of Slateport and Ever Grande (the same drawing in both
+# tilesets): a smooth dome under it, its outline without the grass dots
+# drawn round it (they would stand up as part of it)
+ROUND_BUSH_KEEP = [(6, 1, 10, 2), (4, 2, 12, 3), (3, 3, 13, 4), (2, 4, 14, 6), (1, 6, 14, 10),
+                   (2, 10, 14, 12), (3, 12, 13, 14), (5, 14, 11, 15)]
+
+
+def round_bush(name="bush", x=0.0, z=0.0):
+    """The round bush's dome, its cell's corner at (x, z)."""
+    return [ProjDome(name, x + 7.5, z + 8.6, 7.6, 7.0, 8.0)]
+
+
 LEAGUE_FACADE = {(238, 156, 90), (246, 197, 123), (164, 90, 49), (205, 115, 41)}
+LEAGUE_COLUMN = {(65, 74, 106), (98, 98, 123), (131, 131, 139)}
+# the portico's four columns (x0, x1, the row under their foot)
+LEAGUE_COLUMNS = ((51, 59, 100), (64, 72, 106), (104, 112, 106), (117, 125, 100))
+# the cells of its rectangle that are the round bushes before it (and the
+# grass beside them): the `ever_grande_bush` specs', not the League's
+LEAGUE_BUSH_CELLS = {(i, j) for i in (0, 1, 2, 8, 9, 10) for j in (6, 7)}
+
+
+def league_canopy_foot(u):
+    """The row under the canopy at column u: lower towards its middle (its
+    plan an arc), clear of the columns' capitals under its ends."""
+    d = u if u < 88 else 175 - u
+    return 70 if d < 51 else 77 if d < 59 else 76 if d < 62 else 77 if d < 64 else \
+        78 if d < 76 else 79
+
+
+def league_outline(cols, top, foot, x0, x1, step=4):
+    """A plan curve (x, value) every `step` px from x0 to x1 that covers the
+    per-column values of `cols` (u -> v): with `top`, never below the
+    least of the columns either side of a knot; else never above the
+    greatest (so the straight line between two knots covers the columns
+    between them)."""
+    out = []
+    xs = list(range(x0, x1, step)) + [x1]
+    for x in xs:
+        near = [cols[u] for u in range(x - step, x + step) if u in cols]
+        out.append((float(x), float(min(near) if top else max(near))))
+    return out
 
 
 def pokemon_league(art):
     """Ever Grande's Pokemon League (art 176x128), its facade cut by the
-    map's top edge: a block on a plan with its front corners cut (the
-    drawing's slanting wings, x 0-16 and 160-176, their feet rising 16 to
-    z 80), its front z 96 and its roof above the map (open_top); four
-    columns against the doors; a half-round dais 3.5 high before them
-    reaching z 124; the curved canopy over them, 13 thick at y 35-48, lifted along
-    the ray on its own; and the four round bushes either side."""
-    tex = Mound.with_ring(art, ())
+    map's top edge, and the portico before its doors. Flat faces, the
+    drawing projected:
+
+    - the block: a plan with its front corners cut (the drawing's slanting
+      wings, x 0-16 and 160-176, their feet rising 16 to z 80), its front
+      z 96, 160 high; above the map's top edge its faces repeat the
+      drawing's first rows (a floor of the facade is 32 rows, a turn of
+      the wings' glazing 48), its roof laid with the brickwork between the
+      windows. Its front reads the facade with the portico taken off it
+      (the facade's rows a floor or two along; between the doors, the
+      glazing beside the columns), or it would show the canopy and the
+      columns again behind them from the side;
+    - the canopy: a band 15 high (y 31.5-46.5) on an arc, its back from the
+      facade at its ends to 8 px before it in the middle, its front at the
+      drawn foot of each column of it (the arc is why its top edge falls
+      8 rows and its foot 9 towards the middle);
+    - four round columns, r 4, from the dais to the canopy, their feet where
+      they are drawn (the inner pair 6 px before the outer);
+    - the dais: a half-round platform 3.5 high, its front where its drawn
+      foot is.
+
+    Each piece of the portico reads a band of its own pixels alone, so
+    that where it stands past them it is clear, not another's colours."""
     px = art.load()
-    H = art.size[1]
+    W, H = art.size
     # the grass flecks below the wings' slanting feet are the ground's
     for v in range(H):
-        for u in range(art.size[0]):
+        for u in range(W):
             if (u < 16 and v > 80 + u) or (u >= 160 and v > 80 + (175 - u)):
                 if v < 96:
                     px[u, v] = (0, 0, 0, 0)
-    tex = Mound.with_ring(art, ())
+
+    # the canopy's first row in each column (its cream top; the emblem
+    # under it has the facade's oranges): down to the row under it, or at
+    # its ends, where the facade shows below it, to the facade's first pixel
+    ctop, cfoot = {}, {}
+    for u in range(48, 128):
+        rows = [v for v in range(47, 80) if px[u, v][3] >= 128 and px[u, v][:3] not in LEAGUE_FACADE]
+        if rows:
+            ctop[u] = rows[0]
+            cfoot[u] = league_canopy_foot(u)
+            if cfoot[u] <= 70:
+                cfoot[u] = next(v for v in range(rows[0], 80) if px[u, v][:3] in LEAGUE_FACADE)
+
+    def column(u, v):
+        for (a, b, f) in LEAGUE_COLUMNS:
+            if a <= u < b and league_canopy_foot(u) <= v < f:
+                if v >= f - 2 and (u - a < 2 or b - u <= 2):
+                    return False    # the dais's rim round its foot
+                return v < 94 or px[u, v][:3] in LEAGUE_COLUMN
+        return False
 
     def own(u, v):
         if px[u, v][3] < 128:
             return None
-        if v >= 96 and (u < 48 or u >= 128):
-            return "bush"
-        if 48 <= u < 128 and 47 <= v < 77 and px[u, v][:3] not in LEAGUE_FACADE:
+        if u in ctop and ctop[u] <= v < cfoot[u]:
             return "canopy"
-        if v >= 94 and 40 <= u < 136:
+        if column(u, v):
+            return "column"
+        if v >= 94 and 47 <= u < 129:
             return "dais"
         return "block"
-    names = ("block", "canopy", "dais", "bush")
-    tex, band = own_bands(tex, H, {n: (lambda n: lambda u, v: own(u, v) == n)(n) for n in names})
+    tex = Mound.with_ring(art, ())
+    out = Image.new("RGBA", (W, H * 7), (0, 0, 0, 0))
+    out.paste(tex, (0, 0))
+    opx = out.load()
+    band = {"facade": 3, "canopy": 4, "column": 5, "dais": 6}
+    def along(u, v):
+        """The facade's nearest pixel to (u, v) on its row: between the
+        doors, the glazing either side, the near side first."""
+        side = 1 if u < 88 else -1
+        for k in range(16):
+            for s_ in (side, -side):
+                if own(u + s_ * k, v) == "block":
+                    return px[u + s_ * k, v]
+        return None
 
-    def other(n):
-        return lambda u, v: own(u, v) not in (None, n)
-    L = 35.0
-    COLS = ((51, 61), (63, 74), (102, 113), (115, 125))
-    columns = Volume()
-    for cx in (56, 68, 108, 120):
-        columns.lathe(cx, 96, [(0, 5.5), (L + 1, 5.5)], squash=0.55)
-    canopy = Volume().slab(88, 96 - L, 41, 16, 0, 13.5, p=2.0)
-    dais = Volume().slab(88, 96, 46, 28.5, 0, 3.5, p=2.0)
-    dais.hollow(dais.box, 0, 176, -1, 10, 0, 97.5)     # its top drawn from row 94
-    bush = Volume()
-    for cx in (24, 40, 136, 152):
-        for vb_ in (111, 127):
-            bush.dome(cx, vb_ - 6, 8, 6.5, 8.5)
-    # the block: flat faces, the drawing projected; its roof, above the
-    # map's top edge, laid with the brickwork between the windows
-    parts = [Grown(PlanPrism("league_block", [(16, 24), (160, 24), (176, 40), (176, 80), (160, 96),
-                                              (16, 96), (0, 80), (0, 40)], 0, 160, (24, 40, 96),
-                             top=Tile(100, 20, 116, 30)), 2 * H)]
+    for v in range(H):
+        for u in range(W):
+            o = own(u, v)
+            if o in ("canopy", "column", "dais"):
+                opx[u, v + band[o] * H] = px[u, v]
+            c = px[u, v] if o == "block" else None
+            if o not in (None, "block") and v < 96 and 16 <= u < 160:
+                if 59 <= u < 117 and 72 <= v < 80:
+                    # over the doors, behind the canopy's foot: the glazing
+                    # and its frames on up from row 80, straight
+                    c = along(u, 80)
+                elif o == "column" and 76 <= v < 92:
+                    c = along(u, v)
+                else:
+                    # a floor's run of windows repeats every 32 columns
+                    # between the white pilasters (23-150)
+                    for s_ in (-32, 32, -64, 64, -96, 96):
+                        if c is None and 23 <= u + s_ < 151 and own(u + s_, v) == "block":
+                            c = px[u + s_, v]
+            if c is not None:
+                opx[u, v + band["facade"] * H] = c
+            elif o is not None and not 16 <= u < 160:
+                opx[u, v + band["facade"] * H] = px[u, v]
 
-    def column(u, v):
-        return 76 <= v < 94 and any(a <= u < b for a, b in COLS) and own(u, v) == "block"
-    # the columns: their own pixels; the facade round them is behind them,
-    # the canopy and the dais hide their ends
-    parts.append(HeightSolid("league_columns", tex, H, columns, depth=(0.0, float(H)), step=1,
-                             mirror_z=96.0, cell=2, band=band["block"],
-                             mask=lambda u, v: own(u, v) in ("canopy", "dais"),
-                             behind=lambda u, v: own(u, v) in ("block", "bush") and not column(u, v)))
-    for name, vol, lift, mz, st, cell in (
-            ("canopy", canopy, L, 61.0, 1, 2),
-            ("dais", dais, 0.0, 96.0, 2, 4),
-            ("bush", bush, 0.0, 110.0, 1, 2)):
-        parts.append(HeightSolid("league_" + name, tex, H, vol, depth=(0.0, float(H)), step=st,
-                                 mirror_z=mz, cell=cell, band=band[name], lift=lift,
-                                 mask=other(name) if name != "canopy" else None,
-                                 behind=other(name) if name == "canopy" else None))
-    return parts, tex
+    def outline(name, top):
+        cols = {}
+        for u in range(W):
+            vs = [v for v in range(H) if own(u, v) == name]
+            if vs:
+                cols[u] = min(vs) if top else max(vs) + 1
+        return cols
+    # the block: flat faces, the facade without the portico; above the map,
+    # the drawing's first floor again (the wings their glazing's turn)
+    block = PlanPrism("league_block", [(16, 24), (160, 24), (176, 40), (176, 80), (160, 96),
+                                       (16, 96), (0, 80), (0, 40)], 0, 160, (24, 40, 96),
+                      top=Tile(100, 20, 116, 30),
+                      repeat_up=[None, None, None, 48, 32, 48, None, None], side_repeat=32)
+    parts = [Banded(block, band["facade"] * H, behind=2 * H)]
+    # the canopy: an arc 15 high, its back from the first canopy row of each
+    # column, its front from the row under it
+    y0, y1 = 31.5, 46.5
+    top, foot = outline("canopy", True), outline("canopy", False)
+    back = [(x, v + y1) for x, v in league_outline(top, True, 0, 48, 128)]
+    front = [(x, v + y0) for x, v in league_outline(foot, False, 0, 48, 128)]
+    canopy = PlanPrism("league_canopy", front + back[::-1], y0, y1, (72, 80, 78))
+    parts.append(Banded(canopy, band["canopy"] * H, behind=2 * H))
+    # the columns: round, from the dais to under the canopy, their foot's
+    # front on the drawn foot's last row
+    for (a, b, f) in LEAGUE_COLUMNS:
+        r, sq, yf = (b - a) / 2.0, 0.875, 2.5
+        cz = f + yf - r * sq / math.cos(math.pi / 12)
+        parts.append(ProjLathe("league_column", (a + b) / 2.0, cz, [(yf, r), (y0 + 0.5, r)],
+                               squash=sq, offset=band["column"] * H))
+    # the dais: a half-round slab 3.5 high from the facade
+    dfoot = outline("dais", False)
+    dfront = league_outline(dfoot, False, 0, 47, 129)
+    dais = PlanPrism("league_dais", [(47.0, 96.0)] + dfront + [(129.0, 96.0)], 0, 3.5,
+                     (80, 96, 116))
+    parts.append(Banded(dais, band["dais"] * H, behind=2 * H))
+    return parts, out
 
 
 DOME_BOXES = ((24, 184, 24, 170, 216), (40, 168, 48, 160, 200),
@@ -2088,6 +2206,71 @@ def flower_box(art):
     return [Grown(p, 2 * H) for p in parts], Mound.with_ring(art, ())
 
 
+def weather_institute(art):
+    """The Weather Institute on Route 119 (art 176 x 128), the same east and
+    west of x 88.
+
+        body    one flat-roofed block 56 high: a long hall whose ends are
+                rounded off in facets (the plan below, read off the foot of
+                the walls and the roof's outline). Its roof is rows 6-55 of
+                the middle (the louvred panels, the back edge's dark line)
+                and the brown tops of the ends; its front the walls: the
+                portico's facade at z 112, the brown panels and the glass
+                slanting back to the ends.
+        pillars the portico's four, 8 wide, standing 8 in front of the
+                facade and as high: their tops are the pale caps of rows
+                56-63, their feet row 119.
+        posts   the same four columns again at the roof's back edge, 3 high
+                (rows 3-5).
+        steps   the door's, rows 112-119, a slab 1 high.
+        domes   on each end's roof: a wide low one, the white radome on
+                its shoulder (drawn over it though it is further back, so
+                it stands higher), a small one on its front and another
+                beside it on the roof. A solid lifted onto the roof.
+
+    Route 119's trees are drawn over the west end's foot: there the walls
+    take the east end's pixels, mirrored, and the crowns stay the map's."""
+    W, H = art.size
+    L = 56.0
+    art = art.copy()
+    px = art.load()
+    east = {px[u, v][:3] for v in range(H) for u in range(W // 2, W) if px[u, v][3] >= 128}
+    for v in range(H):
+        for u in range(W // 2):
+            if px[u, v][3] >= 128 and px[u, v][:3] not in east:
+                px[u, v] = px[W - 1 - u, v]
+    tex = Mound.with_ring(art, ())
+    apx = art.load()
+    half = [(128, 62), (134, 64), (138, 66), (158, 70), (164, 75), (166, 79.5), (168, 83), (168, 93),
+            (166, 95), (164, 97.5), (161, 100), (151, 104), (143, 104.5), (128, 112)]
+    plan = half + [(W - x, z) for (x, z) in reversed(half)]
+    domes = Volume()
+    for m in (lambda x: x, lambda x: W - x):
+        (domes.dome(m(139.5), 32.4, 19.5, 17.1, 8.0)
+         .dome(m(144.5), 27.3, 13.5, 11.2, 11.2, y0=6.0)
+         .dome(m(143.5), 44.9, 5.5, 4.6, 4.6, y0=3.0)
+         .dome(m(157.0), 40.0, 6.0, 5.0, 5.0))
+    roofish = {}
+
+    def on_domes(u, v):
+        if (u, v) not in roofish:
+            roofish[(u, v)] = v < 52 and silhouette(domes, u, v, 64)
+        return roofish[(u, v)]
+    tex, band = own_bands(tex, H, {"domes": on_domes})
+    other = lambda u, v: apx[u, v][3] >= 128 and not on_domes(u, v)
+    box = lambda x0, x1, z0, z1: [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]
+    parts = [PlanPrism("institute", plan, 0, L, (122, 126, 119))]
+    for a in (48, 72, 96, 120):
+        parts.append(PlanPrism("pillar", box(a, a + 8, 112, 120), 0, L, (a + 2, a + 6, 119)))
+        parts.append(PlanPrism("post", box(a, a + 8, 60, 62), L, L + 3, (a + 2, a + 6, 119),
+                               top=Tile(a + 1, 4, a + 7, 6)))
+    parts.append(PlanPrism("steps", box(80, 96, 113, 120), 0, 1, (82, 86, 119)))
+    parts = [Grown(p, 2 * H) for p in parts]
+    parts.append(HeightSolid("radomes", tex, H, domes, depth=(0.0, 64.0), step=1, mirror_z=32.0,
+                             cell=2, tol=1, band=band["domes"], lift=L, behind=other))
+    return parts, tex
+
+
 def sootopolis_posts(art):
     """The stone posts before the Cave of Origin (art 16x32, two cells of
     metatile 280), two to a cell: each 8 wide, a box 8 high on z 8-16 of
@@ -2423,22 +2606,61 @@ TRICK_EXACT = [(2, 72, 78, 96), (0, 64, 80, 72), (0, 30, 16, 64), (64, 30, 80, 6
 
 
 def lilycove_motel():
-    """Lilycove's Cove Lily Motel (96 x 80): the same build thatched, its
-    upper storey (x 17-80) standing behind four rows of the lower roof:
+    """Lilycove's Cove Lily Motel (96 x 80): Littleroot's house
+    (littleroot_house) thatched and 16 wider, built the same way - a hipped
+    lower roof over the whole width, the upper storey (x 17-80) standing on
+    it where the pent drawn in front of it ends, its own hipped roof:
 
         rows  0- 9  upper ridge cap           rows 16-25 lower ridge cap (wings)
         rows  9-16  upper ridge front         rows 25-31 lower ridge front
-        rows 16-35  upper thatch              rows 31-50 lower thatch
+        rows 16-35  upper thatch              rows 46-50 lower thatch (pent)
         rows 35-40  upper eave                rows 50-56 lower eave
         rows 40-46  upper storey's windows    rows 56-80 ground floor
     """
-    return two_storey_house(
-        96, 80,
-        dict(cap=(16, 25), teeth=(25, 31), slope=(31, 50), course=(32, 40), fascia=(50, 56),
-             wrap=(18, 58), fascia_wrap=(18, 58), ridge_wrap=(2, 10)),
-        dict(cap=(0, 9), teeth=(9, 16), slope=(16, 35), course=(16, 24), fascia=(35, 40),
-             wrap=(18, 58), fascia_wrap=(18, 58), ridge_wrap=(22, 62)),
-        (17, 80), (40, 46), 4, (56, 80), (3, 6), (30, 38))
+    front_z, back_z = 80, 16    # the four collision rows, as Littleroot's
+    overhang = 2
+    thatch = (18, 58)           # clean courses away from the verges
+
+    lower = HipRoof(
+        "roof_lo", 0, 96, zf=front_z + overhang, zb=back_z - overhang, y0=front_z + overhang - 56,
+        fascia=Strip((50, 56), wrap=thatch),
+        # the four rows drawn in front of the upper storey, then courses
+        # (courses of the upper roof's clean thatch, as Littleroot's lower
+        # roof repeats its upper courses: rows 32-40 held the upper eave)
+        slope=Strip((46, 50), repeat=(16, 24), wrap=thatch),
+        teeth=(25, 31), cap=(16, 25), pitch=PITCH, run=7,
+        ridge_u=(0, 96), end_tile=Tile(2, 25, 10, 31), ridge_wrap=(2, 10))
+
+    # The upper storey stands on the pent roof where its fourth row ends.
+    z_wall, y_base = lower.slope_point(4)
+    zf_hi = z_wall + overhang
+    y0_hi = zf_hi - 40          # the upper eave's foot is drawn on row 40
+    zb_hi = (lower.zf + lower.zb) - zf_hi
+    upper = HipRoof(
+        "roof_hi", 17, 80, zf=zf_hi, zb=zb_hi, y0=y0_hi,
+        fascia=Strip((35, 40), wrap=thatch),
+        slope=Strip((31, 35), repeat=(16, 24), wrap=thatch),
+        teeth=(9, 16), cap=(0, 9), pitch=PITCH, run=6,
+        ridge_u=(17, 80), end_tile=Tile(22, 9, 30, 16), ridge_wrap=(22, 62))
+
+    storey_back = zb_hi + overhang
+    band = Tile(30, 40, 38, 46, top=y0_hi)
+    storey = Prism(
+        "storey", 19, 78,
+        [(z_wall, y_base - 2), (z_wall, y0_hi), (storey_back, y0_hi), (storey_back, y_base - 2)],
+        edges={0: Proj(40, 46), 2: band}, skip=(1, 3),
+        caps=[Band(-64, 200, band, z_wall, front=band, back=band, z1=storey_back)])
+
+    wall_top = lower.y0
+    brick = Tile(56, 56, 64, 80, top=wall_top - 2)
+    corner = Tile(3, 56, 9, 80, top=wall_top - 2)
+    base = Prism(
+        "ground_floor", 2, 94,
+        [(front_z, 0), (front_z, wall_top), (back_z, wall_top), (back_z, 0)],
+        edges={0: Proj(56, 80), 2: brick}, skip=(1, 3),
+        caps=[Band(0, wall_top - 2, brick, front_z, front=corner, back=corner, z1=back_z),
+              Band(wall_top - 2, wall_top + 1, Tile(56, 56, 64, 57, top=wall_top), front_z)])
+    return [base, lower, storey, upper]
 
 
 def pink_house(width, x0=1):
@@ -2802,7 +3024,7 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
           back=None, card=False, top=None, foot=None, walls=(), cells=(), against=None,
           claim=(), through=False, round=None, legs=None, run=(), plan=None, skip=(),
           when=None, at=(), tiles=None, anim=None, ribbon=None, found=False, flat=False,
-          variants=False, posts=None, squash=None, turn=None):
+          variants=False, posts=None, squash=None, turn=None, stand=False, flank=False):
     """`back`: the Z its top runs back to, where the cartridge's collision
     says it ends (or the wall it stands against); `against`: that wall's Z,
     where a top drawn deeper than the room in front of it stops, flat, the
@@ -2858,7 +3080,14 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
     `squash`: with "lathe", its plan that deep for its width (0.7 if not
     given; 1.0 round); `turn`: with "lathe", (sides, bands) - its polygon's
     sides and the rings up it, (16, 4) if not given, fewer for a plain
-    drum (the console's chunks hold so many triangles)."""
+    drum (the console's chunks hold so many triangles); `stand`: its top is
+    stood on - whoever stands in its cells (a leader on a sofa, cells the
+    collision keeps the player off) stands on it, `base + height` up: deck
+    rows (gen_voxel_buildings: the deck table) wherever it stands; `flank`:
+    a railing running down a column, drawn as its top line alone: its sides
+    are one plane of bars down its middle, its `side` tile (vb.Relief
+    flank_tile, as a town's railings), not its drawn edge carried along
+    them."""
     return {"name": name, "shape": shape, "height": height, "base": base,
             "fill": fill, "leave": leave, "side": side, "solid": solid,
             "back": back, "card": card, "top": top, "foot": foot, "walls": walls,
@@ -2866,7 +3095,7 @@ def piece(name, shape, height, base=0, fill=None, leave=(), side=None, solid=Non
             "round": round, "legs": legs, "run": run, "plan": plan, "skip": skip,
             "when": when, "at": at, "tiles": tiles, "anim": anim, "ribbon": ribbon,
             "found": found, "flat": flat, "variants": variants, "posts": posts,
-            "squash": squash, "turn": turn}
+            "squash": squash, "turn": turn, "stand": stand, "flank": flank}
 
 
 def own_shell(pieces):
@@ -5698,8 +5927,9 @@ def mossdeep_gym():
                               side=lambda x0, y0, x1, y1: (x0 + 4, y1 - 16, x0 + 10, y1 - 10))
     boxes = [piece("box_%d_%d" % c, cells_rects([c]), 8, leave=fl, solid=True)
              for c in ((5, 7), (8, 7), (8, 8), (3, 21), (7, 19), (9, 19))]
+    # (Tate and Liza stand on it: the deck table lifts them onto its top)
     sofa = piece("sofa", cells_rects([(22, 7), (23, 7), (24, 7), (25, 7), (22, 8), (25, 8)]),
-                 12, leave=fl)
+                 12, leave=fl, stand=True)
     return pieces + boxes + [sofa]
 
 
@@ -6329,6 +6559,237 @@ def flat_art(make):
     return parts
 
 
+
+# Ever Grande's shrine in the meadow west of the League (art 32 x 48, cells
+# 10-11, 16-18; drawn rows 12-46): a stone platform rows 36-45 (x 2-30) with
+# its lip row 46 (x 7-25), the walls rows 31-35 one pixel in on each side
+# (x 3-29) flush with it at z 46, and the roof: its lower course rows 21-30
+# full width (the eave's front row 30), the upper course rows 16-20 (x 5-27)
+# on up the same slope, and the gable rows 12-15 facing south, its ridge
+# running back. The city's script draws it after the League (setmetatile);
+# the meadow's flowers turn blue and the roof with them: the same shrine
+# drawn in its blue metatiles stands while the cells hold those.
+SHRINE_ORANGE = {(0, 0): 0x2A8, (1, 0): 0x2A9, (0, 1): 0x2AA, (1, 1): 0x2AB, (0, 2): 0x2AC, (1, 2): 0x2AD}
+SHRINE_BLUE = {(0, 0): 0x2AE, (1, 0): 0x2AF, (0, 1): 0x2B0, (1, 1): 0x2B1, (0, 2): 0x2B2, (1, 2): 0x2B3}
+
+
+def celebi_shrine():
+    """As deep as it is wide (its two cells of collision): the platform and
+    the walls run back to z 20-22. The drawn front stands as the drawing
+    projected - the lower roof course rows 21-30, the upper one rows 16-20 on
+    up its slope, the gable rows 12-15 (its foot down at the eave behind,
+    where the roof behind meets it) - and behind it a hipped roof laid in
+    courses of the drawing's own lit tiles (Littleroot's method) covers the
+    rest of the depth, never stretched."""
+    back = HipRoof(
+        "roof_back", 2, 30, zf=36, zb=20, y0=15,
+        fascia=Strip((30, 31), wrap=(3, 9)),
+        slope=Strip((22, 30), repeat=(22, 26), wrap=(3, 9)),
+        teeth=(22, 22), cap=(22, 22), pitch=38, run=2,
+        ridge_u=(2, 30), end_tile=Tile(3, 22, 9, 30), ridge=False)
+    return [
+        # its top the platform's own stone: one pixel of it shows beside the
+        # walls, where at 45 degrees the drawing has the ground
+        PlanPrism("platform", [(2, 20), (30, 20), (30, 46), (2, 46)], 0, 10, (4, 8, 46),
+                  top=Tile(4, 40, 9, 42)),
+        PlanPrism("lip", [(7, 46), (25, 46), (25, 47), (7, 47)], 0, 1, (8, 12, 47)),
+        PlanPrism("walls", [(3, 22), (29, 22), (29, 46), (3, 46)], 10, 15, (4, 8, 46)),
+        back,
+        SectionPrism("roof_low", [(46, 15), (46, 16), (41, 20), (36, 15)], 2, 30, (8, 12, 46)),
+        SectionPrism("roof_high", [(41, 20), (38.5, 22.5), (33.5, 17.5), (33.5, 15), (36, 15)], 5, 27, (8, 12, 40)),
+        # back to the roof behind's ridge (z 28): a cross gable, the hipped
+        # roof under it all along
+        PlatePrism("gable", [(11, 15), (21, 15), (21, 22.5), (16, 27.5), (11, 22.5)], 30, 38.5, (14, 18, 40)),
+    ]
+
+
+# What the shrine must reproduce exactly at 45 degrees: its drawn outline,
+# row by row (the roof behind rises past it, and the platform's ledge shows
+# beside the walls, where the drawing shows grass).
+SHRINE_EXACT = [(2, 36, 30, 48), (3, 31, 29, 36), (2, 21, 30, 31), (5, 16, 27, 21),
+                (15, 12, 17, 13), (14, 13, 18, 14), (13, 14, 19, 15), (12, 15, 20, 16)]
+
+
+def ever_grande_shrine(cells):
+    """Ever Grande as its script draws it after the League: the shrine in
+    the meadow, in these metatiles (the orange ones, or the blue while the
+    meadow is blue)."""
+    layout = LayoutArt("LAYOUT_EVER_GRANDE_CITY")
+    layout.blocks = list(layout.blocks)
+    for (i, j), mt in cells.items():
+        k = (16 + j) * layout.w + 10 + i
+        layout.blocks[k] = (layout.blocks[k] & ~0x3FF) | mt
+    return layout
+
+
+# Ever Grande's gates over the paths up to the League (art W x 80, W 112 or
+# 80): two stone pillars at the ends, and on them the orange lintel, a slab
+# 10 thick (34-44) on z 44-80 the whole width: its slatted top the
+# drawing's rows 0-36, its back corners cut where the drawing slants (rows
+# 0-8), its front the dark band rows 36-46. The three slots between its
+# slats (rows 10-11, 18-19, 26-27, x 25 - W-25) are open: the drawing shows
+# the ground through them. Under it the path runs on: the cells the
+# lintel's drawing covered take the path's own metatiles of the row past
+# the pillars.
+#
+# Each pillar (front z 79, its foot row 79, 14 deep) is one column x 0-16
+# (the east one W-16 - W), 34 high under the lintel. Its three stone blocks
+# are drawn a pixel wider or narrower than one another, with notches at the
+# joints: stepped blocks left ledges a pixel wide whose tops read the grass
+# beside them, so the column is the widest block's, and every pixel of
+# grass inside it (shaded grass too, not the ground's) takes the stone beside it (its outline, from the middle
+# out). Row 79, the foot's (y 0-1), is the grass under it: it takes row 78.
+GATE_FRONT, GATE_PILLAR, GATE_TOP, GATE_DEPTH = 80, 34, 44, 14
+GATE_FOOT = 79
+GATE_SLOTS = (10, 11, 18, 19, 26, 27)
+
+
+def gate_art(art):
+    """The drawing with the lintel's slots cleared (holes in its top) and the
+    pillars' columns filled with their stone."""
+    art = art.copy()
+    px = art.load()
+    W = art.size[0]
+    for v in GATE_SLOTS:
+        for u in range(25, W - 25):
+            px[u, v] = (0, 0, 0, 0)
+    for u0 in (0, W - 16):
+        mid = u0 + 8
+        # the stone's colours: those of the column's middle (its edges carry
+        # shaded grass the ground test leaves opaque)
+        stone = {px[u, v] for u in range(u0 + 4, u0 + 12) for v in range(48, GATE_FOOT)
+                 if px[u, v][3] >= 128}
+        for v in range(GATE_PILLAR + 12, GATE_FOOT):
+            for u in list(range(mid, u0 + 16)) + list(range(mid - 1, u0 - 1, -1)):
+                if px[u, v] not in stone:
+                    px[u, v] = px[u - 1 if u >= mid else u + 1, v]
+        for u in range(u0, u0 + 16):
+            px[u, GATE_FOOT] = px[u, GATE_FOOT - 1]
+    # the lintel's front, its rows 36-46: its ends are drawn a pixel or two
+    # in at the bottom (grass there), filled likewise from the middle out
+    band = {px[u, v] for u in range(24, W - 24) for v in range(36, 46)}
+    for v in range(36, 46):
+        for u in list(range(W // 2, W)) + list(range(W // 2 - 1, -1, -1)):
+            if px[u, v] not in band:
+                px[u, v] = px[u - 1 if u >= W // 2 else u + 1, v]
+    return art
+
+
+def ever_grande_gate(art):
+    W = art.size[0]
+    back = GATE_TOP          # z 44: the top lifted 44 is drawn on row 0
+    lintel = [(15, back), (W - 15, back), (W - 8, back + 7), (W, back + 8), (W, GATE_FRONT),
+              (0, GATE_FRONT), (0, back + 8), (8, back + 7)]
+    # its ends and back the front's band round them (rows 35-45, on row 79:
+    # row 80 - 34 is the grass under it)
+    parts = [PlanPrism("lintel", lintel, GATE_PILLAR, GATE_TOP, (40, 48, GATE_FRONT - 1))]
+    z0 = GATE_FOOT - GATE_DEPTH
+    for u0 in (0, W - 16):
+        parts.append(PlanPrism(
+            "pillar", [(u0, z0), (u0 + 16, z0), (u0 + 16, GATE_FOOT), (u0, GATE_FOOT)],
+            0, GATE_PILLAR, (u0 + 4, u0 + 12, GATE_FOOT)))
+    return parts
+
+
+def gate_exact(W):
+    """What the gate must reproduce: the lintel (but its front's filled
+    ends), and the pillars inside the outline their filled pixels thicken."""
+    return [(0, 0, W, 43), (2, 43, W - 2, 46)] + [(u0 + 2, 46, u0 + 14, GATE_FOOT) for u0 in (0, W - 16)]
+
+
+def ever_grande_gate_spec(name, x, y, w, path):
+    """The spec of the gate at cell (x, y), w cells wide, the path under it
+    in its columns `path` (west to east: 0x23C, 0x23D, 0x23E)."""
+    under = {(i, j): GRASS for j in range(3) for i in range(w)}
+    under.update({(i, j): mt for j in range(3) for i, mt in zip(path, (0x23C, 0x23D, 0x23E))})
+    pillars = {(i, j): GRASS for j in (3, 4) for i in (0, w - 1)}
+    return {
+        "name": name,
+        "layout": "LAYOUT_EVER_GRANDE_CITY",
+        "rect": (x, y, w, 5),
+        "ground": [GRASS, 0x23C, 0x23D, 0x23E],
+        "ground_px": True,
+        "owned": set(under) | set(pillars),
+        "cell_ground": {**under, **pillars},
+        "parts_art": lambda art: flat(lambda: ever_grande_gate(art))(gate_art(art)),
+        "exact": gate_exact(16 * w),
+    }
+
+
+# Lilycove's museum (160 x 96, cells 7..16 x 1..6): a long block 44 high
+# (its flat roof drawn rows 16-52), its middle (x 40-120) a storey higher,
+# and its entrance standing 14 out over the stairs (z 96-110) at the lower
+# roof's height:
+#
+#     x 56-62, 98-104  the canopy's edges, a beam each from the facade to a
+#                      pillar: their tops drawn rows 52-66, their fronts the
+#                      lamps rows 66-72; under each at its front a pillar
+#                      5 x 5, all round the drawing's front inside its
+#                      outline (x 57-63, rows 72-90, then its light row held
+#                      on down to its foot on the stairs' rail)
+#     x 62-98          the canopy between them: its top with the grille
+#                      rows 52-66, its front rows 66-72, 6 thick
+#
+# Under the canopy the facade is the doorway's dark (rows 73-79): projected
+# it was the canopy's grille again, hidden in the drawing.
+MUSEUM_PILLARS = ((56, 62), (98, 104))
+
+
+def lilycove_museum(art):
+    parts, tex = flat(lambda: [
+        PlanPrism("museum", [(0, 52), (160, 52), (160, 96), (0, 96)], 0, 44, (2, 10, 96)),
+        PlanPrism("museum_hall", [(40, 60), (120, 60), (120, 94), (40, 94)], 0, 68, (42, 50, 94))])(art)
+    band = Tile(70, 66, 78, 72, top=44)          # the canopy's front band, plain
+    top = Proj(52, 66)
+    front = Proj(66, 72)
+    for i, (x0, x1) in enumerate(MUSEUM_PILLARS):
+        parts.append(Prism(
+            "museum_beam_%d" % i, x0, x1, [(110, 38), (110, 44), (96, 44), (96, 38)],
+            edges={0: front, 1: top}, skip=(2, 3), caps=[Band(38, 45, band, 110)]))
+        # every face of it the drawing's front, inside its outline and its
+        # blue shading column (x 57-62, 97-102:
+        # the outline column 56 was a dark line down it, and its sides read
+        # other columns): rows 72-87 under the beam, 15 high so they never
+        # repeat (row 87 is its dark
+        # foot line, a black band round it), then the plain light rows 88-90 held on down to its foot on the stairs' rail, 3 under the door
+        for k, (y0, y1, rows) in enumerate(((23, 38, (72, 87)), (-3, 23, (88, 90)))):
+            u0, u1 = ((57, 62), (97, 102))[i]
+            # (the light below from the doorway's plain 8 x 8, x 64-72 rows
+            # 87-95: the pillar's own three rows repeated showed seams)
+            face = Tile(u0, rows[0], u1, rows[1], top=y1) if k == 0 else Tile(64, 87, 72, 95, top=y1)
+            parts.append(Prism(
+                "museum_pillar_%d_%d" % (i, k), x0, x1, [(110, y0), (110, y1), (105, y1), (105, y0)],
+                edges={0: face, 2: face}, skip=(1, 3), caps=[Band(y0, y1, face, 110)]))
+    # the stairs' rails (cells 10 and 13 of rows 7-8, x 56-64 and 96-104):
+    # the relief draws their tops; their sides on the steps, edge on to the
+    # GBA camera, were its edge column drawn down - the rail's dark outline,
+    # a navy hollow beside the steps. There each has a wall a hair proud of
+    # it, plain light, under its top (68 at z 96 down half a pixel a pixel
+    # to 54 at z 124, then its scroll down to the ground at z 128) and with
+    # no top of its own (a slab's covered the drawn top). Their outer sides
+    # are the rock's slope, up to their edge: a wall there only stood out
+    # in front of the slope's foot, a white wedge
+    white = Tile(64, 87, 72, 95)           # plain light, 8 x 8 (one column showed seams)
+    # Its top is the relief's rail as the console draws it (leant, its
+    # slope steeper than the drawing's half a pixel a pixel: read off the
+    # engine's mesh, a quarter under it), down the scroll to the ground and
+    # on north into the facade; drawn with the drawing's slope it stood a
+    # pixel proud, and ended upright over the scroll, a slab
+    rail = [(124, -16.5), (124, -16.25), (121.5, -10.25), (111, -4.25), (97, 3.75), (90, 7.75),
+            (90, -16.5)]
+    for i, (a, b, west) in enumerate(((64, 64.25, False), (95.75, 96, True))):
+        parts.append(Prism(
+            "museum_rail_%d" % i, a, b, rail, skip=range(len(rail)), west=west, east=not west,
+            caps=[Band(-17, 5, white, 124)]))
+    parts.append(Prism(
+        "museum_canopy", 62, 98, [(110, 38), (110, 44), (96, 44), (96, 38)],
+        edges={0: front, 1: top}, skip=(2, 3), west=False, east=False))
+    parts.append(Prism(
+        "museum_doorway", 62, 98, [(96.5, 24), (96.5, 38), (96, 38), (96, 24)],
+        edges={0: Tile(64, 73, 96, 79, top=38)}, skip=(1, 2, 3), west=False, east=False))
+    return parts, tex
+
+
 SPECS = [
     {
         "name": "weather_institute_exterior",
@@ -6668,11 +7129,10 @@ SPECS = [
         "ground_px": True,
         # the bush's own outline: the grass dots drawn round it (its top
         # row, beside its crown and foot) would stand up as part of it
-        "keep": [(6, 1, 10, 2), (4, 2, 12, 3), (3, 3, 13, 4), (2, 4, 14, 6), (1, 6, 14, 10),
-                 (2, 10, 14, 12), (3, 12, 13, 14), (5, 14, 11, 15)],
+        "keep": ROUND_BUSH_KEEP,
         # a smooth dome under its drawing: the height field cut column by
         # column left fins on its flanks and stood in steps
-        "parts": lambda: [ProjDome("bush", 7.5, 8.6, 7.6, 7.0, 8.0)],
+        "parts": round_bush,
         "exact": [(0, 0, 16, 16)],
     },
     {
@@ -6693,6 +7153,30 @@ SPECS = [
         # left a fin on its flank
         "parts": lambda: [ProjLathe("bollard", 8, 11.5, BOLLARD, squash=0.5, seg=10)],
         "exact": [(0, 0, 16, 16)],
+    },
+    {
+        # Lilycove's beacon, the little lighthouse on the grass point by the
+        # beach (art 16x32, all on the upper layer): a white drum on the
+        # grass, a post, a white gallery, the yellow lamp on top. It stands
+        # on the point's back row; its gallery and lamp are drawn over the
+        # beach behind, a level lower: that cell stays the relief's, drawn
+        # without them (relief_bare)
+        "name": "lilycove_beacon",
+        # its projected shapes stand past its drawing: cut to it
+        "clip_art": True,
+        "layout": "LAYOUT_LILYCOVE_CITY",
+        "relief_bare": True,
+        "rect": (61, 33, 1, 2),
+        # the grass it stands on, the beach its top is drawn over
+        "ground": [0x002, 0x19E],
+        "ground_px": True,
+        # its shadow drawn on the grass round its foot is the ground's
+        "ground_rgb": {(131, 131, 139)},
+        # turned smooth on a plan half as deep as wide, ten sides round, as
+        # the bollard (12 or 16 sides: more of its flanks smeared, 102 and
+        # 114 stretched triangles against 58)
+        "parts": lambda: [ProjLathe("beacon", 8, BEACON_Z, BEACON, squash=0.5, seg=10)],
+        "exact": [(0, 0, 16, 32)],
     },
     {
         # Route 109's beach parasols (red, blue and green: found by their own
@@ -6916,13 +7400,17 @@ SPECS = [
         "exact": [(3, 55, 62, 78), (10, 29, 54, 55), (32, 2, 57, 18, True)],
     },
     {
-        # a bather buried in Lavaridge's hot sand: a mound
+        # a bather buried in Lavaridge's hot sand: a mound, drawn rows 7-23
+        # and the whole 16 px wide. The dome's ray at 45 degrees grazes it
+        # where the drawing starts (z 17 - hypot(6.5, 8) = row 7) and its foot
+        # is the drawing's (17 + 6.5): set further south (z 20) and narrower,
+        # the drawing's sides stood as slivers in the air, two ears
         "name": "sand_bath",
         "layout": "LAYOUT_LAVARIDGE_TOWN",
         "rect": (3, 8, 1, 2),
         "ground": [0x2A8],
         "ground_px": True,
-        "parts_art": small_round("sand_bath", Volume().dome(8, 20, 7.5, 7, 7), depth=32.0),
+        "parts_art": small_round("sand_bath", Volume().dome(8, 17, 8.5, 6.5, 8), depth=32.0),
         "exact": [(0, 0, 16, 32)],
     },
     {
@@ -7045,14 +7533,17 @@ SPECS = [
     {
         # Lilycove's museum (160 x 96): a long block 44 high, its flat roof
         # drawn rows 16-52, and its middle (x 40-120) a storey higher, 68,
-        # its windowed front standing on the lower block's front edge
+        # its windowed front standing on the lower block's front edge, and
+        # over its door a canopy on two pillars (lilycove_museum)
         "name": "lilycove_museum",
         "layout": "LAYOUT_LILYCOVE_CITY",
         "rect": (7, 1, 10, 6),
         "ground": [GRASS, 0x002, 0x208, 0x207, 0x004],
-        "parts_art": flat(lambda: [PlanPrism("museum", [(0, 52), (160, 52), (160, 96), (0, 96)], 0, 44, (2, 10, 96)),
-                          PlanPrism("museum_hall", [(40, 60), (120, 60), (120, 94), (40, 94)], 0, 68, (42, 50, 94))]),
-        "exact": [(0, 0, 160, 96)],
+        "parts_art": lilycove_museum,
+        # all but the canopy's pillars below the beam (x 56-64, 96-104 from
+        # row 72): they stand forward on the stairs' rails, down to them,
+        # not on the facade where the drawing has them
+        "exact": [(0, 0, 160, 72), (0, 72, 56, 96), (64, 72, 96, 96), (104, 72, 160, 96)],
     },
     {
         # Lilycove's contest hall (112 x 112): a block 30 high on a plan with
@@ -7067,17 +7558,18 @@ SPECS = [
         "exact": [(0, 0, 112, 112)],
     },
     {
-        # Lilycove's harbour (112 x 96): a white block 34 high under a
-        # corrugated roof of low pitch - its red eave rows 54-62 standing 2
-        # out, the slope drawn rows 1-54 up to the ridge over z 56 (the back
-        # half hidden behind it)
+        # Lilycove's harbour (112 x 96): a white block 34 high (its facade
+        # rows 62-96) under a flat corrugated roof - the red eave rows
+        # 54-62 its parapet's front, the top drawn rows 0-54 (the scalloped
+        # back edge rows 0-8, a course of rows 8-24 repeated to the real
+        # depth), as every flat roof is laid
         "name": "lilycove_harbor",
         "layout": "LAYOUT_LILYCOVE_CITY",
         "rect": (9, 27, 7, 6),
         "ground": [GRASS, 0x233, 0x22B, 0x23B],
-        "parts_art": flat(lambda: [SectionPrism("harbor", [(96, 0), (96, 34), (98, 36), (98, 44), (56, 55), (14, 44),
-                                                (14, 36), (16, 34), (16, 0)], 0, 112, (2, 10, 96))]),
-        "exact": [(0, 0, 112, 96)],
+        "parts": lambda: flat_block(112, 96, ((8, 54), (8, 24), (0, 8)), (54, 62), 62),
+        # the scalloped back edge (rows 0-8) stands at the real depth
+        "exact": flat_block_exact(112, 96, 8),
     },
     {
         "name": "safari_gate",
@@ -7112,7 +7604,9 @@ SPECS = [
         "rect": (36, 20, 6, 5),
         "ground": [GRASS, 0x004, 0x233],
         "parts": lilycove_motel,
-        "exact": [(3, 56, 93, 80), (22, 50, 74, 56), (22, 40, 72, 50), (26, 16, 58, 40)],
+        # the upper roof from its last drawn course (row 31) down: above it
+        # its courses repeat the clean thatch (rows 16-24), not the drawing
+        "exact": [(3, 56, 93, 80), (22, 50, 74, 56), (22, 40, 72, 50), (26, 31, 58, 40)],
     },
     {
         # Mossdeep's red-roofed house (64 x 64): a block 22 high (its facade
@@ -7277,47 +7771,97 @@ SPECS = [
     {
         # Ever Grande's Pokemon League: see pokemon_league()
         "name": "pokemon_league",
-        # a coarser grid for its round parts (2026-10-10: the console's
-        # budgets), the drawing still projected wherever the view sees it
-        "lod": (6, 6, 3),
         "layout": "LAYOUT_EVER_GRANDE_CITY",
         "rect": (13, 0, 11, 8),
+        # the bushes before it are the round bush's (ever_grande_bush)
+        "owned": {(i, j) for j in range(8) for i in range(11)} - LEAGUE_BUSH_CELLS,
         "ground": [0x001, 0x222, 0x221, 0x270, 0x271, 0x272],
         "ground_px": True,
         "parts_art": pokemon_league,
         "exact": [(0, 0, 176, 128)],
     },
     {
-        # Ever Grande's round bushes along the paths (the League's own four
-        # are in its model): a low dome of leaves, on grass and on shade
+        # Ever Grande's round bushes along the paths and before the League:
+        # Slateport's bush, on grass and on shade
         "name": "ever_grande_bush",
-        # a coarser grid for its round parts (2026-10-10: the console's
-        # budgets), the drawing still projected wherever the view sees it
-        "lod": (6, 6, 3),
+        # Slateport's bush (the same drawing): its projected dome cut to it
+        "clip_art": True,
         "layout": "LAYOUT_EVER_GRANDE_CITY",
         "rect": (14, 8, 1, 1),
         "ground": [0x001, 0x222, 0x221],
         "ground_px": True,
         "owned": {(0, 0)},
-        "repeat_at": [(14, 8), (15, 8), (14, 9), (15, 9), (14, 10), (15, 10), (21, 10), (22, 10),
-                      (23, 24), (29, 24), (23, 25), (24, 25), (28, 25), (29, 25)],
-        "parts_art": small_round("bush", Volume().dome(8, 9, 8, 6.5, 8.5)),
+        "repeat_at": [(14, 7), (14, 8), (15, 8), (14, 9), (15, 9), (14, 10), (15, 10), (21, 10),
+                      (22, 10), (23, 24), (29, 24), (23, 25), (24, 25), (28, 25), (29, 25)],
+        # its cell as the map paints it round the bush (the grass dots)
+        "patch_own": True,
+        "keep": ROUND_BUSH_KEEP,
+        "parts": round_bush,
         "exact": [(0, 0, 16, 16)],
     },
     {
         "name": "ever_grande_bush_shade",
-        # a coarser grid for its round parts (2026-10-10: the console's
-        # budgets), the drawing still projected wherever the view sees it
-        "lod": (6, 6, 3),
+        # Slateport's bush (the same drawing): its projected dome cut to it
+        "clip_art": True,
         "layout": "LAYOUT_EVER_GRANDE_CITY",
         "rect": (21, 8, 1, 1),
         "ground": [0x221, 0x222, 0x001],
         "ground_px": True,
         "owned": {(0, 0)},
-        "repeat_at": [(21, 8), (22, 8), (21, 9), (22, 9)],
-        "parts_art": small_round("bush", Volume().dome(8, 9, 8, 6.5, 8.5)),
+        "repeat_at": [(15, 6), (21, 6), (22, 6), (21, 7), (22, 7), (21, 8), (22, 8), (21, 9),
+                      (22, 9)],
+        # its cell as the map paints it round the bush (the grass dots)
+        "patch_own": True,
+        "keep": ROUND_BUSH_KEEP,
+        "parts": round_bush,
         "exact": [(0, 0, 16, 16)],
     },
+    {
+        # the same bush on the shade's slanting edge (before the League)
+        "name": "ever_grande_bush_edge",
+        "clip_art": True,
+        "layout": "LAYOUT_EVER_GRANDE_CITY",
+        "rect": (14, 6, 1, 1),
+        "ground": [0x221, 0x222, 0x001],
+        "ground_px": True,
+        "owned": {(0, 0)},
+        "repeat_at": [(14, 6), (15, 7)],
+        "patch_own": True,
+        "keep": ROUND_BUSH_KEEP,
+        "parts": round_bush,
+        "exact": [(0, 0, 16, 16)],
+    },
+    {
+        # the shrine in Ever Grande's meadow: see celebi_shrine(); drawn by
+        # the city's script after the League, it stands while the cell under
+        # its altar holds its orange metatile
+        "name": "celebi_shrine",
+        "layout": "LAYOUT_EVER_GRANDE_CITY",
+        "layout_art": ever_grande_shrine(SHRINE_ORANGE),
+        "placed": [("LAYOUT_EVER_GRANDE_CITY", 10, 16, 0x288)],
+        "rect": (10, 16, 2, 3),
+        "ground": [GRASS] + list(range(0x288, 0x290)),
+        "ground_px": True,
+        "when": (0, 2, SHRINE_ORANGE[(0, 2)]),
+        "parts_art": flat(celebi_shrine),
+        "exact": SHRINE_EXACT,
+    },
+    {
+        # the same shrine once the meadow is blue (its blue metatiles)
+        "name": "celebi_shrine_blue",
+        "layout": "LAYOUT_EVER_GRANDE_CITY",
+        "layout_art": ever_grande_shrine(SHRINE_BLUE),
+        "rect": (10, 16, 2, 3),
+        "ground": [GRASS] + list(range(0x290, 0x298)),
+        "ground_px": True,
+        "placed": [("LAYOUT_EVER_GRANDE_CITY", 10, 16, 0x290)],
+        "when": (0, 2, SHRINE_BLUE[(0, 2)]),
+        "parts_art": flat(celebi_shrine),
+        "exact": SHRINE_EXACT,
+    },
+    # the gates over the paths up to the League: see ever_grande_gate()
+    ever_grande_gate_spec("ever_grande_gate", 15, 11, 7, (2, 3, 4)),
+    ever_grande_gate_spec("ever_grande_gate_small", 24, 19, 5, (1, 2, 3)),
     {
         # the Battle Frontier's Battle Dome: see battle_dome()
         "name": "battle_dome",
@@ -7596,12 +8140,27 @@ SPECS = [
         # Mossdeep's Space Center (144 x 224): see space_center(); the sea
         # behind the rocket stays the map's paint
         "name": "space_center",
+        # the towers and the rocket are drawn over the sea and the shore
+        # behind them, levels lower: those cells stay the relief's, drawn
+        # without them (relief_bare) - laid flat at the plateau's height
+        # they stood out over the sea, the building's shape cut out of them
+        "relief_bare": [(i, j) for j in range(4) for i in range(1, 7)],
+        # the sea and the shore's edge either side of them are no cells of
+        # its own at all
+        "owned": {(i, j) for j in range(14) for i in range(9)} - {(i, j) for j in range(4)
+                                                                  for i in (0, 7, 8)},
+        # the shore's edge and the grass either side of the towers are the
+        # map's: read as the launch pad's they stood 16 high
+        "keep": [(15, 0, 113, 96), (0, 96, 144, 224)],
         # a coarser grid for its round parts (2026-10-10: the console's
         # budgets), the drawing still projected wherever the view sees it
         "lod": (4, 4, 2),
         "layout": "LAYOUT_MOSSDEEP_CITY",
         "rect": (60, 2, 9, 14),
-        "ground": [0x170, GRASS, 0x002, 0x004],
+        # it stands on the plateau's grass, whatever its cells' ring counts
+        # (the sea is the commonest cell round its rectangle)
+        "ground": [GRASS, 0x170, 0x002, 0x004],
+        "ground_fixed": True,
         "ground_px": True,
         "parts_art": space_center,
         # the sea and the shore behind the rocket, as the map paints them
@@ -7794,11 +8353,45 @@ SPECS = [
         "ground_fixed": True,
     },
     {
+        # The Acro Bike's rails over Route 119's river (voxel_fence.py, kind
+        # "beam"): a white beam 14 pixels over the water - its top the last
+        # five rows of the rail's cell, its front the first three of the
+        # cell south of it - on posts two pixels wide; down a column, a
+        # strip with its front and post at its south end. The water under
+        # it, and the shadow the map paints there, are the map's own lower
+        # layer. Raised as terrain (voxel_terraces) each cell stood up
+        # whole, its water with it. The rails' ends drawn over a bank (0EC,
+        # 0F0, 0F2, their fronts 0F8, 0FA) are the bank's cells: the relief's.
+        "name": "bike_rail",
+        "components": {
+            "primary": "gTileset_General",
+            "tiles": {0x0ED, 0x0F1, 0x0F3, 0x0F4, 0x0F5, 0x0F7, 0x0F9, 0x0FB, 0x0FC, 0x0FD},
+            # the Safari Zone's, over its grass: the same drawing in the
+            # Lilycove tileset's metatiles (its ends over the rocks, 312 and
+            # 314, the relief's as Route 119's)
+            "also": {"gTileset_Lilycove": {0x313, 0x315, 0x316, 0x31D, 0x31E, 0x320, 0x321, 0x322}},
+            "block": 4, "upper": True,
+            "posts": {
+                "kind": "beam", "ref": 0x0FB, "height": 14, "front": 3, "depth": 2,
+                # the cells ridden (the rest are the posts' cells, south of
+                # them): voxel_props.beam_decks lifts whoever is on them
+                "ride": {0x0ED, 0x0F1, 0x0F3, 0x0F4, 0x0F7, 0x0FB, 0x0FC, 0x0FD},
+                "ride_also": {"gTileset_Lilycove": {0x313, 0x316, 0x31D, 0x31E}},
+                # the beam's own colours (top and front), a post's, and the
+                # front's rows for the faces the drawing never shows
+                "body": (0, 0, 16, 16), "post": (3, 3, 5, 11), "strip": (1, 0, 15, 2),
+            },
+        },
+        "ground": [0x170, GRASS],
+    },
+    {
         # Lilycove's blue iron railings, read column by column like the fence
         "name": "railing_lilycove",
         "components": {
             "secondary": "gTileset_Lilycove",
-            "tiles": {0x249, 0x250, 0x251, 0x252, 0x258, 0x25A},
+            # (341: a row's post where a run goes down a column from it,
+            # Route 121's flower beds)
+            "tiles": {0x249, 0x250, 0x251, 0x252, 0x258, 0x25A, 0x341},
             "height": 12, "hull": 12, "bridge": 3, "block": 4,
             "upper": True,
             "flank": 0x251,
@@ -7813,7 +8406,11 @@ SPECS = [
         "components": {
             "primary": "gTileset_General",
             "tiles": {0x03D, 0x03E, 0x03F, 0x045, 0x047, 0x04D, 0x04E, 0x04F,
-                      0x055, 0x056, 0x057, 0x05D, 0x05E, 0x05F},
+                      0x055, 0x056, 0x057, 0x05D, 0x05E, 0x05F,
+                      # the south row's slabs on the paving, not on the
+                      # lawn (Route 121's landing): its corners lay flat,
+                      # sunk under the slabs beside them
+                      0x065, 0x066, 0x067},
             "height": 3, "block": 4,
             # the slab's middle (05E) has no stone drawn in it: it is the
             # plain paving inside a frame of curb (Southern Island, Route
@@ -7961,6 +8558,26 @@ SPECS = [
         },
         "ground": [0x211],
     },
+    {
+        # Route 119's Weather Institute: see weather_institute(). The cliff
+        # behind its roof and the grass at its feet are the map's; so are
+        # the two tufts either side of the steps.
+        "name": "weather_institute",
+        # a coarser grid for its radomes (the console's budget for a map's
+        # static models), the drawing still projected wherever the view
+        # sees it
+        "lod": (4, 4, 2),
+        "layout": "LAYOUT_ROUTE119",
+        "rect": (1, 26, 11, 8),
+        "ground": [GRASS, 0x07C, 0x0A9, 0x091, 0x089, 0x071, 0x074, 0x07D, 0x07A, 0x003],
+        "ground_px": True,
+        "ground_rgb": [(115, 197, 164), (164, 213, 197), (156, 115, 115), (131, 90, 90),
+                       (189, 148, 139), (98, 65, 82)],
+        "keep": [(0, 0, 176, 112), (48, 112, 56, 120), (72, 112, 104, 120), (120, 112, 128, 120)],
+        "parts_art": weather_institute,
+        "exact": [(48, 0, 176, 112), (0, 0, 48, 78), (48, 112, 56, 120), (72, 112, 104, 120),
+                  (120, 112, 128, 120)],
+    },
     # Fortree's tree houses, decks and rope bridges in the treetops
     # (voxel_fortree.py): lifted 28 px over the forest floor, the console
     # lifting whoever walks on them. The house at (10, 11) is the one at
@@ -8045,11 +8662,13 @@ SPECS = [
         "exact": [(0, 0, 48, 48)],
     },
     {
+        # a plank stands while its cell holds it raised (its step swaps it)
         "name": "fortree_bridge",
         "layout": "LAYOUT_FORTREE_CITY",
         "rect": (13, 4, 1, 1),
         "ground": FORTREE_GROUND,
         "ground_fixed": True,
+        "when": (0, 0, 0x256),
         "parts_art": flat_art(voxel_fortree.bridge_cell),
         "exact": [(0, 0, 16, 16)],
     },
@@ -8060,9 +8679,26 @@ SPECS = [
         "rect": (30, 14, 1, 1),
         "ground": [0x261] + FORTREE_GROUND,
         "ground_fixed": True,
+        "when": (0, 0, 0x24E),
         "parts_art": flat_art(voxel_fortree.bridge_cell),
         "exact": [(0, 0, 16, 16)],
     },
+] + [
+    {
+        # the same planks trodden down (field_tasks.c swaps the metatile
+        # under the player's step), a pixel lower, at every cell of them
+        "name": name + "_lowered",
+        "layout": "LAYOUT_FORTREE_CITY",
+        "layout_art": voxel_fortree.lowered_art(raised),
+        "rect": voxel_fortree.bridge_cells(raised)[0] + (1, 1),
+        "ground": ground + FORTREE_GROUND,
+        "placed": [("LAYOUT_FORTREE_CITY", x, y, ground[0] if ground else 0x1)
+                   for (x, y) in voxel_fortree.bridge_cells(raised)],
+        "when": (0, 0, voxel_fortree.BRIDGE_LOWERED[raised]),
+        "parts_art": flat_art(voxel_fortree.bridge_cell),
+        "exact": [(0, 0, 16, 16)],
+    }
+    for (name, raised, ground) in (("fortree_bridge", 0x256, []), ("fortree_bridge_path", 0x24E, [0x261]))
 ] + [
     # Slateport market's goods: round things, each a dome off its own
     # drawing like the rocks, on the paving's own cells
@@ -8124,6 +8760,43 @@ SPECS = [
         "rise": 1.0,
         "step": 2,
     },
+    {
+        # Fallarbor's olive rock, a cell across, on Route 113's ash, the
+        # town's dirt and the Fossil Maniac's tunnel: a dome like the boulder
+        "name": "fallarbor_rock",
+        "props": "fallarbor_rock",
+        "ground": [0x279],
+        "rise": 1.0,
+        "step": 2,
+    },
+    {
+        # its three pebbles, one behind and two before it
+        "name": "fallarbor_pebbles",
+        "props": "fallarbor_pebbles",
+        "ground": [0x218],
+        "rise": 1.0,
+        "step": 2,
+    },
+    {
+        # The cable car's poles and cable, Route 112's and Mt. Chimney's,
+        # wherever they are drawn (voxel_cable.py): the poles on their feet,
+        # the cable hung from one to the next, the rock going on under both
+        "name": "cable_car",
+        "cable_car": True,
+        "ground": [0x271],
+    },
+] + [
+    # The caves' loose rocks, a cell each (voxel_props: the floor drawn
+    # round them in the same tile cut away), each a dome off its drawing on
+    # the cave's floor, in every palette the caves draw them in
+    {"name": name, "props": name, "ground": [ground], "rise": 1.0, "step": 2}
+    for name, ground in (("cave_rocks_brown", 0x201), ("cave_rocks_grey", 0x31B),
+                         ("cave_rocks_orange", 0x2DD), ("cave_rocks_dark", 0x2F5),
+                         ("cave_pebbles_brown", 0x201), ("cave_stone_back_brown", 0x201),
+                         ("cave_stone_front_brown", 0x201), ("cave_stone_back_dark", 0x2F5),
+                         ("cave_stone_front_dark", 0x2F5), ("cave_boulder_grey", 0x201),
+                         ("cave_moss_mound", 0x201))
+] + [
     {
         "name": "devon_corporation",
         "layout": "LAYOUT_RUSTBORO_CITY",
@@ -9663,7 +10336,6 @@ SPECS += [
                   "draw": {(11, 4): SHIP_DOOR_LOCKED},
                   "pieces": own_shell([ship_corridors_b1f_door(SHIP_DOOR_LOCKED)])}},
 ]
-
 # Mt. Pyre's graves share an upper-layer drawing over two different floor
 # tiles. They are individual stones even when neighboring cells touch. The
 # pale special graves on 4F/5F and the blue memorial on 6F use the same
@@ -9744,20 +10416,37 @@ for _space_floor in ("1F", "2F"):
 
 
 
-
 # The Aqua Hideout (#179), in the Facility tiles of Stern's Shipyard and the
 # harbor: its machines, desks, capsules, bins and crates are theirs, found
 # again (reuse_pieces). Its own: the partitions between its rooms - their
-# white tops and grey faces, 23 px, a piece to each rectangle of them, the
-# floor cut away round them (`leave`, as Sootopolis's gym) - the back walls,
-# the same partition with its top above the map's edge, and the railings
-# round its pools and channels: the long ones a cell deep, the side ones
-# half a cell, the floor and the water seen between their bars. The water,
-# its rock banks and the steps down into it stay drawn. Each floor's map:
-# `#` partition, `-` a long railing, `[` and `]` the west and east side
-# railings.
+# white tops and grey faces, a piece to each rectangle of them, the floor
+# cut away round them (`leave`, as Sootopolis's gym) - the back walls, the
+# same partition with its top above the map's edge, and the railings round
+# its pools and channels: the long ones a cell deep, the side ones half a
+# cell, the floor and the water seen between their bars. The water, its
+# rock banks and the steps down into it stay drawn. Each floor's map: `#`
+# partition, `-` a long railing, `[` and `]` the west and east side
+# railings, `:` beyond the room (the dark round it, a back wall drawn over
+# no collision): no floor.
+#
+# A partition's face is 27 px, from the light line at its top edge to its
+# foot; its top is white, as deep as its cells (`back`, their collision),
+# laid back there with its own white rows. Where the cell north of it is
+# floor, its top's front rows begin 4 px into that cell - the dark line and
+# the white the drawing puts there - as Dewford's blocks: on the floor they
+# read as a walkway between two walls. A run a single cell tall stands 4 px
+# lower than its cell, as rect_pieces stands it, or it would be all front.
+#
+# The railings stand 15 px, the harbor's and the shipyard's height (theirs
+# share its tiles): the top rail's dark line is their top, the light line
+# under it, the bars and the kerb at their foot their front. A side railing
+# is drawn as its top line alone: it is one plane of bars down its middle
+# (`flank`), the bars of a cell in the middle of the floor's first long
+# railing (as HARBOR_BARS), not its corner post. All of them are the
+# floor's own (`modelled`), not the harbor's found again.
 
 AQUA_TANKS = {"1F": ((2, 16), (24, 19), (2, 23), (24, 24)), "B2F": ((17, 7), (21, 8), (25, 8), (28, 8))}
+AQUA_FACE, AQUA_RAIL, AQUA_KERB = 27, 15, 5
 AQUA_FLOOR = ("acb494", "839473", "dedec5", "6a7b41", "8bb4ac", "a4cdbd", "9c8b94", "628b83", "739c8b")
 AQUA_SEE = AQUA_FLOOR + ("526ad5", "29418b", "39529c", "6a83d5", "acc5e6", "8ba4de")
 
@@ -9801,66 +10490,66 @@ def aqua_b2f_pool_rims():
 
 AQUA_MAPS = {
     "1F": """
-.....######################.
-.....#################.####.
-.#####....................#.
-.#####....................#.
-.#........................#.
-.#......------------......#.
-.#......[..........]......#.
-.#......[..........]......#.
-.#......------------......#.
-.#........................#.
-.#........................#.
-.#...--------..--------...#.
-.#...[................]...#.
-.#...[................]...#.
-.#...[................]...#.
-.#...[................]...#.
-.#...-................-...#.
-.#........................#.
-.#........................#.
-.#...-................-...#.
-.#...[................]...#.
-.#...[................]...#.
-.#...[................]...#.
-.#...[................]...#.
-.#...-................-...#.
-.#........................#.
-.#........................#.
-.#........................#.
-.#........................#.
-............................
+:::::######################:
+:::::#################.####:
+:#####....................#:
+:#####....................#:
+:#........................#:
+:#......------------......#:
+:#......[..........]......#:
+:#......[..........]......#:
+:#......------------......#:
+:#........................#:
+:#........................#:
+:#...--------..--------...#:
+:#...[................]...#:
+:#...[................]...#:
+:#...[................]...#:
+:#...[................]...#:
+:#...-................-...#:
+:#........................#:
+:#........................#:
+:#...-................-...#:
+:#...[................]...#:
+:#...[................]...#:
+:#...[................]...#:
+:#...[................]...#:
+:#...-................-...#:
+:#........................#:
+:#........................#:
+:#........................#:
+:#........................#:
+:..........................:
 """,
     "B1F": """
-.......###########################......###########
-.......#####.#####.##########.####......###########
-########......#..........#.......#......#.........#
-###.####......#..........#.......#......#.........#
-#.............#..........#.......#......#.........#
-#.............#..........#.......#......#.........#
-#.............####################......#---------#
-#.............####################......#[.......]#
-#.............#..........#.......#......#---------#
-#.............#..........#.......#......#.........#
-#.............#..........#.......#......#---------#
-#.............#..........#.......#......#[.......]#
-##########################.......#......#---------#
-##########################.......#......#.........#
-#........................#########......#---------#
-#........................#########......#[.......]#
-#---------------.................#......#---------#
-#[.............].................#......#.........#
-#[.............].................#......#.........#
-#---------------.................#......###########
-#................................#......###########
-#................................#.................
-##################################.................
-##################################.................
+:::::::###########################::::::###########
+:::::::#####.#####.##########.####::::::###########
+########......#..........#.......#::::::#.........#
+###.####......#..........#.......#::::::#.........#
+#.............#..........#.......#::::::#.........#
+#.............#..........#.......#::::::#.........#
+#.............####################::::::#---------#
+#.............####################::::::#[.......]#
+#.............#..........#.......#::::::#---------#
+#.............#..........#.......#::::::#.........#
+#.............#..........#.......#::::::#---------#
+#.............#..........#.......#::::::#[.......]#
+##########################.......#::::::#---------#
+##########################.......#::::::#.........#
+#........................#########::::::#---------#
+#........................#########::::::#[.......]#
+#---------------.................#::::::#---------#
+#[.............].................#::::::#.........#
+#[.............].................#::::::#.........#
+#---------------.................#::::::###########
+#................................#::::::###########
+#................................#:::::::::::::::::
+##################################:::::::::::::::::
+##################################:::::::::::::::::
 """,
     "B2F": """
-......########################...#
-......######.#####.###############
+::::::########################:::#
+::::::######.#####.###############
 #######.......#..................#
 ###.###.......#..................#
 #.....#.......#..................#
@@ -9890,21 +10579,45 @@ AQUA_MAPS = {
 def aqua_hideout(floor):
     rows = AQUA_MAPS[floor].strip("\n").split("\n")
     at = lambda ch: [(x, y) for y, r in enumerate(rows) for x, c in enumerate(r) if c == ch]
-    out = rect_pieces("partition", runs_of(at("#")), 23, leave=AQUA_FLOOR)
+
+    def lip(x0, y0, x1):
+        """4 px into the cell north, where that is floor (its top's lip)."""
+        return 4 if y0 and all(c == "." for c in rows[y0 // 16 - 1][x0 // 16:x1 // 16]) else 0
+
+    out = [piece("partition_%d_%d" % (x0 // 16, y0 // 16), [(x0, y0 - lip(x0, y0, x1), x1, y1)],
+                 min(AQUA_FACE, y1 - y0 - 4), back=y0, leave=AQUA_FLOOR)
+           for (x0, y0, x1, y1) in run_rects(runs_of(at("#")))]
     longs = run_rects(runs_of(at("-")))
-    # a side railing's long faces, which the drawing never shows: the bars of
-    # the floor's first long railing
+    # a side railing's side: the bars of the floor's first long railing, a
+    # cell in from its corner post
     x0, y0 = longs[0][0], longs[0][1]
-    bars = (x0 + 2, y0, x0 + 14, y0 + 8)
-    out += [piece("edge_rail_%d_%d" % (a // 16, b // 16), [(a, b, c, d)], 12, through=True, leave=AQUA_SEE)
+    bars = (x0 + 16, y0 + 3, x0 + 32, y0 + 10)
+    # and its kerb, the rows under the bars
+    kerb = (x0 + 16, y0 + 11, x0 + 32, y0 + 16)
+    out += [piece("edge_rail_%d_%d" % (a // 16, b // 16), [(a, b, c, d)], AQUA_RAIL, through=True,
+                  leave=AQUA_SEE)
             for (a, b, c, d) in longs]
-    # a west side railing two cells long or more is the harbor's or the
-    # shipyard's, found again (theirs share its tiles): those single cells
-    # long are the floor's own, and the east ones (mirrored) all are
+    # the side railings, west and east (mirrored), all the floor's own (the
+    # room's `modelled`): the harbor's and the shipyard's, which share their
+    # tiles, would bring their own room's floor under them. Only its top
+    # line is drawn, between the long railings north and south of it, one
+    # frame with them: it runs back to the front of the one north (`back`)
+    # and stands a railing's height south of its drawn end (`foot`), where
+    # the one south stands - its drawing alone would start and end it that
+    # much north of them. Of the 8 px strip it is drawn in, only the middle
+    # four columns are the rail (dark, white, grey, dark: the long one's top
+    # rail); the two either side are its base, the long one's kerb: a solid
+    # kerb under it, KERB px tall, joined to theirs as the rail is (the
+    # pieces claim front first, so the rail takes its four, the kerb the
+    # rest)
     for ch, dx in (("[", 0), ("]", 8)):
-        out += [piece("edge_rail_%s_%d_%d" % ("w" if ch == "[" else "e", a // 16, b // 16),
-                      [(a + dx, b, a + dx + 8, d)], 12, through=True, leave=AQUA_SEE, side=bars)
-                for (a, b, c, d) in run_rects(runs_of(at(ch))) if ch == "]" or d - b == 16]
+        for (a, b, c, d) in run_rects(runs_of(at(ch))):
+            name = "%s_%d_%d" % ("w" if ch == "[" else "e", a // 16, b // 16)
+            out += [piece("edge_rail_" + name, [(a + dx + 2, b, a + dx + 6, d)], AQUA_RAIL,
+                          through=True, leave=AQUA_SEE, side=bars, flank=True, back=b,
+                          foot=d + AQUA_RAIL),
+                    piece("edge_kerb_" + name, [(a + dx, b, a + dx + 8, d)], AQUA_KERB,
+                          leave=AQUA_SEE, side=kerb, back=b, foot=d + AQUA_RAIL)]
     # the tanks with pipes and a control panel along the walls, each floor's
     # own (named as blocks: drawn alike, found from one floor in the other
     # they would stand twice)
@@ -9969,9 +10682,18 @@ def aqua_hideout(floor):
     return out
 
 
+def aqua_side_rails(floor):
+    """The side railings' cells, in the room's pixels: the room's `modelled`."""
+    rows = AQUA_MAPS[floor].strip("\n").split("\n")
+    return [rect for ch in "[]"
+            for rect in run_rects(runs_of([(x, y) for y, r in enumerate(rows)
+                                           for x, c in enumerate(r) if c == ch]))]
+
+
 SPECS += [{"name": "aqua_hideout_%s" % f.lower(),
            "interior": {"layout": "LAYOUT_AQUA_HIDEOUT_%s" % f, "ground": [0x228],
                         "pieces": own_shell(aqua_hideout(f)),
+                        "modelled": aqua_side_rails(f),
                         **({"pit": [(23*16, 12*16, 24*16, 16*16)]} if f == "B2F" else {}),
                         "redrawn": ([((336, 126, 352, 168), "physical sofa")]
                                     if f == "B1F" else [])}}

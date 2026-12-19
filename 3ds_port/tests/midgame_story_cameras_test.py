@@ -2,14 +2,14 @@
 from pathlib import Path
 import subprocess,tempfile
 root=Path(__file__).resolve().parents[2]
-cases=[('data/maps/MtChimney/scripts.inc','0101-mt-chimney-camera.patch'),('data/maps/Route119_WeatherInstitute_2F/scripts.inc','0102-weather-institute-camera.patch')]
+cases=[('data/maps/MtChimney/scripts.inc','0126-mt-chimney-camera.patch'),('data/maps/Route119_WeatherInstitute_2F/scripts.inc','0127-weather-institute-camera.patch')]
 def cpp(s,port=False):return subprocess.check_output(['cpp','-P','-x','c']+(['-DPORT_BRIDGE'] if port else [])+['-'],input=s.encode()).decode()
 for rel,patch in cases:
  new=(root/'build/upstream'/rel).read_text()
  with tempfile.TemporaryDirectory() as tmp:
   p=Path(tmp)/rel;p.parent.mkdir(parents=True);p.write_text(new)
   if 'MtChimney' in rel:
-   subprocess.run(['git','apply','--reverse',str(root/'patches/pokeemerald/0114-mt-chimney-cuts.patch')],cwd=tmp,check=True)
+   subprocess.run(['git','apply','--reverse',str(root/'patches/pokeemerald/0139-mt-chimney-cuts.patch')],cwd=tmp,check=True)
   subprocess.run(['git','apply','--reverse',str(root/'patches/pokeemerald'/patch)],cwd=tmp,check=True);old=p.read_text()
  assert cpp(old)==cpp(new),rel
  def story(s):

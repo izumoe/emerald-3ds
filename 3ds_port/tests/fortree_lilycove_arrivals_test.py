@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-patch = root / 'patches/pokeemerald/0136-fortree-lilycove-arrivals.patch'
+patch = root / 'patches/pokeemerald/0161-fortree-lilycove-arrivals.patch'
 names = ('FortreeCity', 'LilycoveCity')
 with tempfile.TemporaryDirectory() as tmp:
     folder = Path(tmp)

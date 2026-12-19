@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory() as tmp:
         dest = tmp / f
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes((root / 'build/upstream' / f).read_bytes())
-    subprocess.run(['git', 'apply', '--reverse', str(root / 'patches/pokeemerald/0092-moving-in-camera.patch')], cwd=tmp, check=True)
+    subprocess.run(['git', 'apply', '--reverse', str(root / 'patches/pokeemerald/0117-moving-in-camera.patch')], cwd=tmp, check=True)
     for f in files:
         old = (tmp / f).read_bytes()
         new = (root / 'build/upstream' / f).read_bytes()
