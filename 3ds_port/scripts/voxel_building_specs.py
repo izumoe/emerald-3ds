@@ -5934,9 +5934,9 @@ def mossdeep_gym():
 
 
 def mossdeep_gym_decks():
-    """The leaders' raised stage carries actors on its original map cells."""
-    return [("LAYOUT_MOSSDEEP_CITY_GYM", x, y, 12, 12, 0)
-            for y in (7, 8) for x in range(22, 26)]
+    """The leaders' raised stage carries actors on its front tiles; sofa's stand=True emits the six sofa cells."""
+    return [("LAYOUT_MOSSDEEP_CITY_GYM", x, 8, 12, 12, 0)
+            for x in (23, 24)]
 
 
 
