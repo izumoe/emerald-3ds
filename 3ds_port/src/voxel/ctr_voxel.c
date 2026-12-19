@@ -11479,7 +11479,6 @@ bool CtrVoxel_Update(void)
     /* Built again only once what the set is made from has changed: the map,
      * its layout, the map version, a swap's answer (voxel_world.c). */
     VoxelWorld_UpdateInstances();
-    sStats.instances = VoxelWorld_InstanceCount();
 #if CTR_VOXEL_LIGHTING
     sDroughtBlend = VoxelWeather_Approach(sDroughtBlend, VoxelWorld_DroughtAmount(), 1.0f / 36.0f);
     if (sDroughtBlend > 0.001f)
@@ -14405,7 +14404,7 @@ static void PrepareRainImpacts(void)
         GSPGPU_FlushDataCache(sGroundWeather, sGroundWeatherVertices * sizeof(*sGroundWeather));
 }
 
-static void DrawGroundWeather(const C3D_Mtx *view, const VoxelLight *unlit, const VoxelLight *light,
+static void DrawGroundWeather(const VoxelLight *unlit, const VoxelLight *light,
                               float amount, bool ash)
 {
     C3D_TexEnv *env;
@@ -14413,7 +14412,7 @@ static void DrawGroundWeather(const C3D_Mtx *view, const VoxelLight *unlit, cons
     unsigned alpha = (unsigned)(strength * 255.0f + 0.5f);
     if (!sGroundWeatherVertices || !alpha)
         return;
-    SetModelView(view, sGroundWeatherOriginX, sGroundWeatherOriginZ);
+    SetModelView(sGroundWeatherOriginX, sGroundWeatherOriginZ);
     SetGrade(unlit);
     env = C3D_GetTexEnv(0);
     C3D_TexEnvInit(env);
@@ -14676,12 +14675,12 @@ static void PrepareShafts(void)
     }
 }
 
-static void DrawShafts(const C3D_Mtx *view, const VoxelLight *unlit)
+static void DrawShafts(const VoxelLight *unlit)
 {
     C3D_TexEnv *env;
     unsigned alpha = (unsigned)(0.32f * sShaftBrightness * 255.0f);
     if (!sShaftCount || !alpha) return;
-    SetModelView(view, sShaftOriginX, sShaftOriginZ);
+    SetModelView(sShaftOriginX, sShaftOriginZ);
     SetGrade(unlit);
     env = C3D_GetTexEnv(0);
     C3D_TexEnvInit(env);
@@ -19388,7 +19387,7 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
     if (sShaftCount)
     {
         const VoxelShaftProfile *profile = current ? VoxelShaft_Profile(current->mapGroup, current->mapNum) : NULL;
-        DrawShafts(&view, &unlit);
+        DrawShafts(&unlit);
         if (profile && !profile->forest && VoxelWorld_Underground())
             light.motes = fmaxf(light.motes, 0.20f * sShaftBrightness);
     }
@@ -19405,7 +19404,7 @@ void CtrVoxel_Draw(C3D_RenderTarget *target, int eye)
         DrawFireflies(&view, &light, &unlit);
     /* Ground contacts are in the world, before the rays' orthographic projection. */
     if ((weather == VOXEL_WEATHER_RAIN || weather == VOXEL_WEATHER_ASH) && weatherAmount > 0.0f)
-        DrawGroundWeather(&view, &unlit, &light, weatherAmount, weather == VOXEL_WEATHER_ASH);
+        DrawGroundWeather(&unlit, &light, weatherAmount, weather == VOXEL_WEATHER_ASH);
 #endif
 #if CTR_VOXEL_LIGHTING
     {
