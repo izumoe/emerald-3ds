@@ -1,0 +1,93 @@
+diff --git a/src/main_menu.c b/src/main_menu.c
+index f85029a..a428e0d 100644
+--- a/src/main_menu.c
++++ b/src/main_menu.c
+@@ -1378,6 +1378,11 @@ static bool8 PortGiftHasItem(u16 item)
+     return FALSE;
+ }
+ 
++static bool8 PortGiftIsStoryEvent(const struct PortGiftEntry *gift)
++{
++    return gift->item != 0;
++}
++
+ static bool8 PortGiftIsClaimed(const struct PortGiftEntry *gift)
+ {
+     if (PORT_PROMO_IS_SELECTION(gift->selection) && PORT_PROMO_INDEX(gift->selection) >= 25)
+@@ -1385,6 +1390,10 @@ static bool8 PortGiftIsClaimed(const struct PortGiftEntry *gift)
+         u8 index = PORT_PROMO_INDEX(gift->selection);
+         return (VarGet(PORT_PROMO_EXTRA_CLAIM_VAR(index)) & PORT_PROMO_EXTRA_CLAIM_MASK(index)) != 0;
+     }
++    if (gift->selection == 1 && FlagGet(FLAG_AURORA_TICKET_GIVEN)) return TRUE;
++    if (gift->selection == 2 && FlagGet(FLAG_MYSTIC_TICKET_GIVEN)) return TRUE;
++    if (gift->selection == 3 && FlagGet(FLAG_EON_TICKET_GIVEN)) return TRUE;
++    if (gift->selection == 29 && FlagGet(FLAG_ITEM_ABANDONED_SHIP_OLD_SEA_MAP)) return TRUE;
+     return FlagGet(gift->claimedFlag) || (gift->item && PortGiftHasItem(gift->item))
+         || (gift->extraClaimedFlag && FlagGet(gift->extraClaimedFlag));
+ }
+@@ -1420,6 +1429,7 @@ static const u8 *const sRegionNames[] = {sRegionAmericas, sRegionEurope, sRegion
+ static const u8 sCatalogCursor[] = _(">");
+ static const u8 sCatalogMarkClaimed[] = _("X");
+ static const u8 sCatalogMarkWaiting[] = _("!");
++static const u8 sCatalogMarkStory[] = _("-");
+ static const u8 sDescBirth[] = _("BIRTH ISLAND");
+ static const u8 sDescDeoxys[] = _("DEOXYS EVENT");
+ static const u8 sDescNavel[] = _("NAVEL ROCK");
+@@ -1460,7 +1470,9 @@ static const u8 sDescLevel40[] = _("LEVEL 40");
+ static const u8 sDescFaraway[] = _("FARAWAY ISLAND");
+ static const u8 sDescMew[] = _("MEW ENCOUNTER");
+ static const u8 sDescJapan[] = _("JAPAN EVENT");
+-static const u8 sDescCrossRegion[] = _("EN: RECREATED");
++static const u8 sDescMovedStory[] = _("MOVED TO");
++static const u8 sDescStoryEvent[] = _("STORY EVENT");
++static const u8 sPortGiftInGame[] = _("IN-GAME ONLY");
+ static const u8 sDescJpRecreated[] = _("JPN: RECREATED");
+ 
+ static bool8 PortGiftMatchesRegion(const struct PortGiftEntry *gift, u8 region)
+@@ -1576,21 +1588,22 @@ static void DrawPortGiftList(u8 taskId)
+         PortCatalogText(1, 8, row * 12, gift->name);
+         if (PortGiftIsClaimed(gift)) PortCatalogText(1, 88, row * 12, sCatalogMarkClaimed);
+         else if (PortGiftIsPending(gift)) PortCatalogText(1, 88, row * 12, sCatalogMarkWaiting);
++        else if (PortGiftIsStoryEvent(gift)) PortCatalogText(1, 88, row * 12, sCatalogMarkStory);
+     }
+     FillWindowPixelBuffer(2, PIXEL_FILL(0xA));
+     PortCatalogText(2, 0, 0, sRegionNames[region]);
+     if (selected)
+     {
+         PortCatalogText(2, 0, 78, selected->name);
+-        if (selected->selection == 1) {line1=sDescBirth;line2=sDescDeoxys;}
+-        else if (selected->selection == 2) {line1=sDescNavel;line2=sDescHoohLugia;}
+-        else if (selected->selection == 3) {line1=sDescSouthern;line2=sDescEon;}
++        if (selected->selection == 1) {line1=sDescBirth;line2=sDescDeoxys;line3=sDescMovedStory;line4=sDescStoryEvent;}
++        else if (selected->selection == 2) {line1=sDescNavel;line2=sDescHoohLugia;line3=sDescMovedStory;line4=sDescStoryEvent;}
++        else if (selected->selection == 3) {line1=sDescSouthern;line2=sDescEon;line3=sDescMovedStory;line4=sDescStoryEvent;}
+         else if (selected->selection >= 4 && selected->selection <= 24) {line1=sDescJaa;line2=sDescAmerica;line3=sDescLevel70;line4=sDescOtAniv;}
+         else if (selected->selection == 25) {line1=sDescMystery;line2=sDescToys;line3=sDescLevel10;line4=sDescOtMystry;}
+         else if (selected->selection == 26) {line1=sDescSpace;line2=sDescHouston;line3=sDescLevel70;line4=sDescOtSpace;}
+         else if (selected->selection == 27) {line1=sDescRocks;line2=sDescRocksDate;line3=sDescLevel30;line4=sDescOtRocks;}
+         else if (selected->selection == 28) {line1=sDescAura;line2=sDescEurope;line3=sDescLevel10;line4=sDescOtAura;}
+-        else if (selected->selection == 29) {line1=sDescFaraway;line2=sDescMew;line3=sDescJapan;line4=sDescCrossRegion;}
++        else if (selected->selection == 29) {line1=sDescFaraway;line2=sDescMew;line3=sDescMovedStory;line4=sDescStoryEvent;}
+         else if (selected->selection >= 30 && selected->selection <= 39) {line1=sDescTopTen;line2=sDesc2006;line3=sDescLevel70;line4=sDesc10Anniv;}
+         else if (selected->selection == 40) {line1=sDescDoel;line2=sDesc2006;line3=sDescLevel70;line4=sDescOtDoel;}
+         else if (selected->selection >= 41 && selected->selection <= 49)
+@@ -1608,7 +1621,9 @@ static void DrawPortGiftList(u8 taskId)
+         if (line2) PortCatalogText(2, 0, 101, line2);
+         if (line3) PortCatalogText(2, 0, 112, line3);
+         if (line4) PortCatalogText(2, 0, 123, line4);
+-        status = PortGiftIsClaimed(selected) ? sPortGiftClaimed : PortGiftIsPending(selected) ? sPortGiftPending : NULL;
++        status = PortGiftIsClaimed(selected) ? sPortGiftClaimed
++            : PortGiftIsPending(selected) ? sPortGiftPending
++            : PortGiftIsStoryEvent(selected) ? sPortGiftInGame : NULL;
+         if (status) PortCatalogText(2, 0, 134, status);
+     }
+     for (row = 1; row < ARRAY_COUNT(sPortCatalogWindows) - 1; row++)
+@@ -1688,7 +1703,7 @@ static void Task_PortGiftInput(u8 taskId)
+     else if (JOY_NEW(A_BUTTON))
+     {
+         const struct PortGiftEntry *gift = PortGiftForRegion(data[3], tCurrItem);
+-        if (!gift || PortGiftIsClaimed(gift) || PortGiftIsPending(gift))
++        if (!gift || PortGiftIsStoryEvent(gift) || PortGiftIsClaimed(gift) || PortGiftIsPending(gift))
+         {
+             PlaySE(SE_FAILURE);
+             return;
