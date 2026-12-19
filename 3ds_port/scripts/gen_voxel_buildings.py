@@ -60,7 +60,7 @@ OWN_GROUND = 0xFFFF
 # floor of its own. The renderer already treats out-of-range metatiles as
 # having no ground texture; unlike OWN_GROUND this does not fall back to art.
 NO_GROUND = 0xFFFE
-MAX_VARIANTS = 192      # voxel_atlas.h VOXEL_VARIANTS
+MAX_VARIANTS = 256      # voxel_atlas.h VOXEL_VARIANTS
 
 
 def component_specs(spec, layouts):
