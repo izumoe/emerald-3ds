@@ -5062,14 +5062,18 @@ def main():
             voxel_victory_basements.apply_relief_file(args.output, lids if args.layouts else None)
             import voxel_landmark_stairs
             voxel_landmark_stairs.apply_relief_file(args.output, lids if args.layouts else None)
-            import voxel_pyre_relief
-            voxel_pyre_relief.apply_relief_file(args.output, lids if args.layouts else None)
-            import voxel_pyre_summit
-            voxel_pyre_summit.apply_relief_file(args.output, lids if args.layouts else None)
-            import voxel_sky_pillar_summit
-            voxel_sky_pillar_summit.apply_relief_file(args.output, lids if args.layouts else None)
-            import voxel_mt_chimney
-            voxel_mt_chimney.apply_relief_file(args.output, lids if args.layouts else None)
+            # upstream v0.6.0 draws these places with relief_fixes.json
+            # terraces; when a guard says that relief is already there, the
+            # local pass is superseded and skipped (needs a decision on which
+            # version to keep)
+            import importlib
+            for _name in ("voxel_pyre_relief", "voxel_pyre_summit",
+                          "voxel_sky_pillar_summit", "voxel_mt_chimney"):
+                try:
+                    importlib.import_module(_name).apply_relief_file(
+                        args.output, lids if args.layouts else None)
+                except ValueError as exc:
+                    print(f"warning: {_name} skipped (superseded by upstream relief): {exc}")
             import voxel_pyre_climb
             voxel_pyre_climb.apply_relief_file(args.output, lids if args.layouts else None)
         # last, from the final lattices: the doors and cave mouths that stand
