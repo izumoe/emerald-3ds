@@ -6527,8 +6527,14 @@ def chosen_layouts():
     # (and every map marked by hand: its marks are laid over its terraces)
     marked = marked_layouts() if os.environ.get("VOXEL_TERRACE_MARKS", "1") != "0" else []
     chosen = list(GROUPS) + [l for l in marked if l not in GROUPS]
-    # (and every cave, read as the General's mountain: gr.CaveArt)
-    return chosen + [e["id"] for e in vb._layouts_json() if gr.is_cave(e["id"]) and e["id"] not in chosen]
+    # (and every cave, read as the General's mountain: gr.CaveArt,
+    # except caves with full hand-authored drawn relief in relief_fixes.json)
+    authored = {
+        lid for lid, spec in vrf.load_fixes().get("layouts", {}).items()
+        if spec.get("drawn") and spec.get("cells") and "terraces" not in spec
+    }
+    return chosen + [e["id"] for e in vb._layouts_json()
+                     if gr.is_cave(e["id"]) and e["id"] not in chosen and e["id"] not in authored]
 
 
 def _solve_gc_tuned(lid, reference, topology):

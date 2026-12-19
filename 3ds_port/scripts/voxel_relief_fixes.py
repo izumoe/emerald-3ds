@@ -602,7 +602,14 @@ def apply(relief, fixes, report=None):
                 report.append("%s: no such layout" % name)
             continue
         t = relief["layouts"].get(index)
-        if t is None:
+        if spec.get("drawn") and spec.get("cells") and "terraces" not in spec:
+            t = relief["layouts"][index] = {"w": entry["width"], "h": entry["height"],
+                                            "flags": 0, "base": 0, "cells": {}}
+            for key in [k for k in relief.get("cuts", ()) if k[0] == index]:
+                relief["cuts"].pop(key, None)
+            for key in [k for k in depths if k[0] == index]:
+                depths.pop(key, None)
+        elif t is None:
             t = relief["layouts"][index] = {"w": entry["width"], "h": entry["height"],
                                             "flags": 0, "base": 0, "cells": {}}
         if "base" in spec:
