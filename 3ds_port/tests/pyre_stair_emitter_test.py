@@ -17,6 +17,8 @@ prelude = r'''
 #define VOXEL_RELIEF_SIDE 5
 #define VOXEL_RELIEF_STEPS (1u << 18)
 #define MT_PYRE_SUMMIT_LAYOUT_ID 303
+#define RUSTURF_TUNNEL_LAYOUT_ID 129
+#define GRANITE_CAVE_B2F_LAYOUT_ID 134
 #define SHADE_TOP 1.0f
 typedef struct { float x,y,z,u,v,shade; } VoxelVertex;
 typedef struct { int layoutId; } VoxelMapInstance;
@@ -31,6 +33,7 @@ static int VoxelRelief_Cut(const VoxelMapInstance *m, int x, int y, float *f,
 static const int16_t *VoxelRelief_Cell(const VoxelMapInstance *m, int x, int y) {
     (void)m; (void)x; (void)y; return 0;
 }
+static int VoxelWorld_GetMetatileId(int x, int y) { (void)x; (void)y; return 0; }
 static void VoxelBuilder_Tri(VoxelBuilder *b, const VoxelVertex *a,
                              const VoxelVertex *c, const VoxelVertex *d) {
     (void)b; (void)a; (void)c; (void)d; ++side_count;
