@@ -3798,7 +3798,8 @@ def fortree_house1_furniture():
     """
     furniture = [
         piece("block_trunk", [(48, 0, 80, 48), (50, 48, 78, 62)], 36, foot=62,
-              leave=("414a6a",), solid=True, side=(50, 0, 62, 16)),
+              leave=("414a6a",), solid=True, side=(50, 0, 62, 16),
+              claim=[(50, 33, 52, 34)]),
         piece("cabinet", [(16, 16, 32, 48)], 24, foot=48,
               leave=("deac52", "bd8b31", "414a6a", "9c6a10")),
     ]
