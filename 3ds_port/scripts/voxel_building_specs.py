@@ -5246,6 +5246,13 @@ def institute_chair_exclusions(floor):
     return [(16*x, 16*y, 16*(x+1), 16*(y+1)) for x, y in institute_chair_cells(floor)]
 
 
+def institute_chair_redrawn(floor):
+    # The chair's back stands 10 px tall at z 4, so it is drawn 6 px above its
+    # own tile; the drawing has floor (or the tile above) there.
+    return [(16*x, 16*y - 6, 16*(x+1), 16*(y+1))
+            for x, y in institute_chair_cells(floor)]
+
+
 def institute_chairs(floor):
     """Complete the side-facing chairs on their original walkable tiles."""
     out = []
@@ -9164,14 +9171,14 @@ SPECS = [
         "name": "institute_1f",
         "interior": {"layout": "LAYOUT_ROUTE119_WEATHER_INSTITUTE_1F", "ground": [0x252],
                      "no_reuse": institute_chair_exclusions('1F'),
-                     "redrawn": [(r, "physical office chair") for r in institute_chair_exclusions('1F')],
+                     "redrawn": [(r, "physical office chair") for r in institute_chair_redrawn('1F')],
                      "pieces": own_shell(institute_1f())},
     },
     {
         "name": "institute_2f",
         "interior": {"layout": "LAYOUT_ROUTE119_WEATHER_INSTITUTE_2F", "ground": [0x252],
                      "no_reuse": institute_chair_exclusions('2F'),
-                     "redrawn": [(r, "physical office chair") for r in institute_chair_exclusions('2F')],
+                     "redrawn": [(r, "physical office chair") for r in institute_chair_redrawn('2F')],
                      "pieces": own_shell(institute_2f())},
     },
     {

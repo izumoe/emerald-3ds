@@ -94,6 +94,14 @@ def machine_spec():
             'exact': [(0, 0, 16, 32)]}
 
 
+# The machine's own metatiles: its top (ground) and its face (wall). The
+# terraces' cut draws the crater behind it from the drawing's tiles, which
+# includes the machine's: on a cut they show the machine's art stretched down
+# the cliff, so those two give way to the clean cliff metatile.
+MACHINE_TILES = (0x355, 0x304)
+CLEAN_CLIFF = 0x31c
+
+
 def apply_relief(relief, selected=None):
     if selected is not None and LAYOUT not in selected:
         return
@@ -105,17 +113,14 @@ def apply_relief(relief, selected=None):
             raise ValueError(f'{LAYOUT} {x},{y}: crater artwork changed; review machine')
     lid = vf.layout_index(LAYOUT)
     cuts = relief['cuts']
-    for y in (6, 7, 8):
+    for y in (5, 6, 7, 8):
         record = cuts.get((lid, 14, y))
-        if record is None or record[2] != 0x355:
-            raise ValueError(f'{LAYOUT} 14,{y}: machine backing changed; review crater')
-        record[2] = 0x31c
-    if (lid, 14, 5) in cuts:
-        raise ValueError('Mt. Chimney machine upper cell already has a cut')
-    # FACE_TOP uses the clean cliff and ledge metatiles for the surfaces;
-    # the model supplies the machine. Keep the existing height lattices.
-    cuts[(lid, 14, 5)] = [vf.NO_VARIANT, 112, vf.NONE16, 0x31c, 0, 16]
-    cuts[(lid, 14, 6)] = [vf.NO_VARIANT, 112, 0x31c, 0x27f, 0, 16]
+        if record is None:
+            raise ValueError(f'{LAYOUT} 14,{y}: no cut behind the machine; review crater')
+        if record[2] in MACHINE_TILES:
+            record[2] = CLEAN_CLIFF
+        if record[3] in MACHINE_TILES:
+            record[3] = CLEAN_CLIFF
 
 
 def apply_relief_file(path, selected=None):
