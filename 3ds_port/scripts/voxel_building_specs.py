@@ -10807,12 +10807,27 @@ _victory_rocks = [
 ]
 _victory_b1_rock = piece("rock", cells_rects([(16, 16)]), 8, round="dome")
 _victory_b1_rock["alone"] = True
-SPECS += [
-    {"name": "victory_road_1f_rocks", "interior": {
-        "layout": "LAYOUT_VICTORY_ROAD_1F", "ground": [0x201], "pieces": _victory_rocks}},
-    {"name": "victory_road_b1f_rocks", "interior": {
-        "layout": "LAYOUT_VICTORY_ROAD_B1F", "ground": [0x201], "pieces": [_victory_b1_rock]}},
+def _bridge_screen(rect, height_px):
+    # A physical deck stands one (or two) tiles up over the lower path: its
+    # top is drawn from (y - up) to the rect's foot, the deck's own drawing
+    # rows included - not the drawing, which lays the plan flat on the cells.
+    x, y, width, rows = rect
+    up = (height_px + 15) // 16
+    return ((x * 16, (y - up) * 16, (x + width) * 16, (y + rows) * 16),
+            "physical bridge deck %d px up over the lower path" % height_px)
+
+
+specs_victory = [
+    ("victory_road_1f_rocks", "LAYOUT_VICTORY_ROAD_1F", _victory_rocks,
+     [((18, 17, 6, 2), 16), ((27, 17, 9, 2), 16), ((4, 25, 8, 2), 16),
+      ((24, 27, 9, 2), 16), ((12, 34, 8, 2), 16)]),
+    ("victory_road_b1f_rocks", "LAYOUT_VICTORY_ROAD_B1F", [_victory_b1_rock],
+     [((23, 8, 6, 2), 32), ((35, 15, 6, 2), 16)]),
 ]
+for _name, _layout, _pieces, _bridges in specs_victory:
+    SPECS.append({"name": _name, "interior": {
+        "layout": _layout, "ground": [0x201], "pieces": _pieces,
+        "redrawn": [_bridge_screen(r, h) for (r, h) in _bridges]}})
 
 # Slateport's Oceanic Museum: free-standing exhibits first.  The top of a
 # display is drawn a row above its blocked foot, so the model must include
