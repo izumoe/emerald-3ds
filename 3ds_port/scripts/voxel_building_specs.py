@@ -4384,7 +4384,7 @@ HALL_PALMS = ((8, 9), (42, 9), (2, 11), (5, 11), (45, 11), (48, 11),
               (3, 32), (7, 32), (11, 32), (39, 32), (43, 32), (47, 32))   # their pots' cells
 
 HALL_STAGES = ((18, 7), (6, 19), (30, 19))
-HALL_STAGE_HEIGHT = 0
+HALL_STAGE_HEIGHT = 3
 
 
 def lilycove_stage_pit():
@@ -4437,13 +4437,14 @@ def lilycove_stages():
         for step in range(3):
             x0, x1 = (sx + 6) * 16, (sx + 9) * 16
             y0, y1 = (sy + 7 + step) * 16, (sy + 8 + step) * 16
+            # the drawing already shows each step's riser (its band of stripes
+            # at the cell's foot): a wall on its front would draw it twice
             pieces.append(piece("block_stage%d_step%d" % (n, step), [(x0, y0, x1, y1)],
                                 max(0, HALL_STAGE_HEIGHT - step), fill=16, flat=True,
                                 side=(cx * 16 + 20, cy * 16 + 6,
                                       cx * 16 + 28, cy * 16 + 10),
                                 skip=[(sx + 9, sy + 7 + step)]
-                                     + [(x, sy + 8 + step) for x in range(sx + 6, sx + 10)],
-                                walls=[((x0, y1), (x1, y1))]))
+                                     + [(x, sy + 8 + step) for x in range(sx + 6, sx + 10)]))
     # Four smaller pieces pack far better alongside the hall's long wall
     # textures than one 15-cell-wide surface, within the same page budget.
     for n, (xa, ya, xb, yb) in enumerate(((0, 0, 7, 5), (7, 0, 15, 5),
@@ -4451,20 +4452,12 @@ def lilycove_stages():
         shared = cells_rects([(cx + x, cy + y) for y in range(ya, yb) for x in range(xa, xb)
                               if (x, y) not in different])
         x0, y0, x1, y1 = (cx + xa) * 16, (cy + ya) * 16, (cx + xb) * 16, (cy + yb) * 16
-        walls = []
-        if yb == 10:
-            walls.append(((x0, y1), (x1, y1)))
-        if xb == 15:
-            walls.append(((x1, y1), (x1, y0)))
-        if xa == 0:
-            walls.append(((x0, y0), (x0, y1)))
         pieces.append(piece("block_stage_%d" % n, shared, HALL_STAGE_HEIGHT, fill=16, flat=True,
                             at=[(x + xa, y + ya) for x, y in HALL_STAGES[1:]],
                             side=(cx * 16 + 20, cy * 16 + 6,
                                   cx * 16 + 28, cy * 16 + 10),
                             skip=[(cx + xb, cy + y) for y in range(ya, yb + 1)]
-                                 + [(cx + x, cy + yb) for x in range(xa, xb + 1)],
-                            walls=walls))
+                                 + [(cx + x, cy + yb) for x in range(xa, xb + 1)]))
     for pc in pieces:
         pc["alone"] = True
     return pieces
@@ -10665,7 +10658,9 @@ def aqua_hideout(floor):
                             20, foot=152, back=144, leave=AQUA_FLOOR,
                             solid=True, legs=False,
                             side=(16*x+2, 148, 16*x+14, 152))
-            console['floor_tiles'] = {(x, 8): 0x228, (x, 9): 0x228}
+            # the map's own floor under the console's lower half is 0x229's
+            # rows 8..15 (0x228's there is another carpet)
+            console['floor_tiles'] = {(x, 8): 0x229, (x, 9): 0x229}
             # Only the top 24 rows belong to the console; the remaining
             # eight are carpet supplied by the explicit floor patch.
             console['exact'] = [(0, 0, 16, 24)]

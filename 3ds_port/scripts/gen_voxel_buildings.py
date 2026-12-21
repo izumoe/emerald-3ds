@@ -2736,8 +2736,8 @@ def interior_specs(spec, prepared=None):
                 ht = pc["height"]
                 xs = [x - x0 * 16 for (x, _) in mine]
                 zs = [y - y0 * 16 for (_, y) in mine]
-                parts = [vb.Ribbon(pc["name"] + "_lid", min(xs), max(xs) + 1, min(zs), ht,
-                                   max(zs) + 1, ht, voff=band + ht)]
+                parts = [vb.Ribbon(pc["name"] + "_lid", min(xs), max(xs) + 1, min(zs) + ht, ht,
+                                   max(zs) + 1 + ht, ht, voff=band)]
             elif pc.get("ribbon"):
                 # running back across the plan, from one post to the next
                 art.paste(obj, (0, 2 * h * 16 + sh + th))

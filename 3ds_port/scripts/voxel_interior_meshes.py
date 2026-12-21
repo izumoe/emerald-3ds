@@ -97,34 +97,25 @@ class AquaPoolRim:
         self.sides = sides
 
     def emit(self, mesh):
+        # The original art draws the rocky bank flat on the strip (its rows
+        # 0..3 north, columns 0..3 west and 13..16 east). Stood up 3 px the
+        # strip composed 3 px off its drawing, so it lies on a plane half a
+        # pixel up - deeper than the water under it, drawn where it is drawn.
+        h = 0.5
         if 'n' in self.sides:
-            _box(mesh, 'aqua_pool.north', 0, 0, 16, 3, 0, 3, (8, 1), (8, 1))
             _textured_quad(mesh, 'aqua_pool.north_top',
-                           [(0,3.04,0),(16,3.04,0),(16,3.04,3),(0,3.04,3)], (0,1,0),
+                           [(0,h,h),(16,h,h),(16,h,3+h),(0,h,3+h)], (0,1,0),
                            [(0.05,0.05),(15.95,0.05),(15.95,2.95),(0.05,2.95)], SHADE_ART)
-            _textured_quad(mesh, 'aqua_pool.north_face',
-                           [(0,0,3.04),(16,0,3.04),(16,3,3.04),(0,3,3.04)], (0,0,1),
-                           [(0.05,2.95),(15.95,2.95),(15.95,0.05),(0.05,0.05)], SHADE_ART)
         if 'w' in self.sides:
             start = 3 if 'n' in self.sides else 0
-            _box(mesh, 'aqua_pool.west', 0, start,
-                 3, 16, 0, 3, (1, 8), (1, 8))
             _textured_quad(mesh, 'aqua_pool.west_top',
-                           [(0,3.04,start),(3,3.04,start),(3,3.04,16),(0,3.04,16)], (0,1,0),
+                           [(0,h,start+h),(3,h,start+h),(3,h,16+h),(0,h,16+h)], (0,1,0),
                            [(0.05,start+.05),(2.95,start+.05),(2.95,15.95),(0.05,15.95)], SHADE_ART)
-            _textured_quad(mesh, 'aqua_pool.west_face',
-                           [(3.04,0,start),(3.04,0,16),(3.04,3,16),(3.04,3,start)], (1,0,0),
-                           [(2.95,start+.05),(2.95,15.95),(0.05,15.95),(0.05,start+.05)], SHADE_ART)
         if 'e' in self.sides:
             start = 3 if 'n' in self.sides else 0
-            _box(mesh, 'aqua_pool.east', 13, start,
-                 16, 16, 0, 3, (14, 8), (14, 8))
             _textured_quad(mesh, 'aqua_pool.east_top',
-                           [(13,3.04,start),(16,3.04,start),(16,3.04,16),(13,3.04,16)], (0,1,0),
+                           [(13,h,start+h),(16,h,start+h),(16,h,16+h),(13,h,16+h)], (0,1,0),
                            [(13.05,start+.05),(15.95,start+.05),(15.95,15.95),(13.05,15.95)], SHADE_ART)
-            _textured_quad(mesh, 'aqua_pool.east_face',
-                           [(12.96,0,start),(12.96,0,16),(12.96,3,16),(12.96,3,start)], (-1,0,0),
-                           [(13.05,start+.05),(13.05,15.95),(15.95,15.95),(15.95,start+.05)], SHADE_ART)
 
 
 class AquaCargoCap:
