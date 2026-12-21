@@ -5168,8 +5168,8 @@ def room_check(placements, layout_id, out_dir, draw=None, suffix="", *, all_diag
                      "patch")
     for (m, px, py) in items:
         for (tri, shade, tag) in m.mesh.tris:
-            if "~depth" in tag:
-                continue  # real depth rising behind the drawing
+            if "~depth" in tag or "~behind" in tag:
+                continue  # real depth, and faces, behind the drawing
             vs = [(x + px * 16, z + py * 16 - y, y + z + py * 16, 1.0, u, v)
                   for (x, y, z, u, v) in tri]
             ras.draw(vs, m.art, shade, tag)
