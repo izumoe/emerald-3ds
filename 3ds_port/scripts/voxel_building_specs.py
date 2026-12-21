@@ -4384,7 +4384,7 @@ HALL_PALMS = ((8, 9), (42, 9), (2, 11), (5, 11), (45, 11), (48, 11),
               (3, 32), (7, 32), (11, 32), (39, 32), (43, 32), (47, 32))   # their pots' cells
 
 HALL_STAGES = ((18, 7), (6, 19), (30, 19))
-HALL_STAGE_HEIGHT = 3
+HALL_STAGE_HEIGHT = 0
 
 
 def lilycove_stage_pit():
@@ -4400,9 +4400,9 @@ def lilycove_stage_decks():
             for cx in range(x, x + 15):
                 top = bottom = HALL_STAGE_HEIGHT
                 # Only the center flight descends toward the hall floor.
-                if x + 6 <= cx <= x + 8 and cy == y + 8:
+                if HALL_STAGE_HEIGHT >= 2 and x + 6 <= cx <= x + 8 and cy == y + 8:
                     bottom = 2
-                elif x + 6 <= cx <= x + 8 and cy == y + 9:
+                elif HALL_STAGE_HEIGHT >= 2 and x + 6 <= cx <= x + 8 and cy == y + 9:
                     top, bottom = 2, 0
                 out.append(("LAYOUT_LILYCOVE_CITY_CONTEST_HALL", cx, cy,
                             top, bottom, 0, 1))
@@ -4438,7 +4438,7 @@ def lilycove_stages():
             x0, x1 = (sx + 6) * 16, (sx + 9) * 16
             y0, y1 = (sy + 7 + step) * 16, (sy + 8 + step) * 16
             pieces.append(piece("block_stage%d_step%d" % (n, step), [(x0, y0, x1, y1)],
-                                HALL_STAGE_HEIGHT - step, fill=16, flat=True,
+                                max(0, HALL_STAGE_HEIGHT - step), fill=16, flat=True,
                                 side=(cx * 16 + 20, cy * 16 + 6,
                                       cx * 16 + 28, cy * 16 + 10),
                                 skip=[(sx + 9, sy + 7 + step)]
