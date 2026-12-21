@@ -10882,7 +10882,7 @@ SPECS += [
         "redrawn": [((87, 0, 121, 32), "physical stairwell and frame")],
         "pieces": own_shell([
             piece("wall_exhibit_%d" % x, [(x * 16, 16, (x + 2) * 16, 39)],
-                  12, foot=39, leave=("006a73", "208b94", "4aa4a4"),
+                  16, foot=39, leave=("006a73", "208b94", "4aa4a4"),
                   side=(x * 16 + 3, 18, x * 16 + 13, 30)) for x in (8, 15, 18)]) + [
             piece("column_n", [(288, 48, 304, 80)], 24, round="lathe"),
             piece("column_s", [(288, 96, 304, 128)], 24, round="lathe"),
