@@ -1436,7 +1436,10 @@ class Mound:
             for i in range(n):
                 p, q, r, s_ = fa[i], fb[i], fb[i + 1], fa[i + 1]
                 self._quad(mesh, p, q, r, s_, SHADE_ART, self.name + "~proj")
-            ra, rb = [self._behind(fa[0])] + ba, [self._behind(fb[0])] + bb
+            # the back starts a lattice row below the grazing point: its top
+            # edge, straight between two lattice lines, could sit up to half a
+            # pixel above the drawn top between them and peek over the rock
+            ra, rb = [self._behind(fa[1])] + ba, [self._behind(fb[1])] + bb
             centre = ((fa[0][0] + fb[0][0]) / 2.0, 0.0, (za + zb) / 2.0)
             for i in range(len(ra) - 1):
                 self._quad(mesh, ra[i], rb[i], rb[i + 1], ra[i + 1], SHADE_WOUND,
