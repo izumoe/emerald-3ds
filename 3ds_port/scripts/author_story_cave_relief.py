@@ -6,6 +6,9 @@ assets/voxel/relief_fixes.json, so normal relief builds need no extra step.
 The generated part selects only blocked rock metatiles; water, walkable
 ground, stairs, doors and machinery are outside the profiles. It joins the
 grid across touching rock cells and eases it to zero at every other cell.
+A small group of floor cells the rock shuts in on every side is the artist's
+break in the wall, not a place the player stands, so it is raised with the
+rock instead of leaving a pit in its crest.
 Map-specific hand corrections can then raise particular walkable areas after
 their connections and interactions have been checked in game.
 
@@ -91,6 +94,48 @@ def profile_for(entry):
     return PROFILES[entry['secondary_tileset']]
 
 
+POCKET_CELLS = 4         # a floor the rock closes in on, this small, is
+                        # the artist's own break in the rock, not a room
+
+
+def enclosed_pockets(rock, width, height, blocks, tiles):
+    """Groups of floor cells the rock shuts in on every side, drawn with the
+    floor's own tiles. The player can stand on none of them; left as floor
+    they drop a pit in the middle of the rock's crest."""
+    seen = set()
+    found = []
+    for y in range(height):
+        for x in range(width):
+            if (x, y) in rock or (x, y) in seen:
+                continue
+            group = [(x, y)]
+            seen.add((x, y))
+            edge = False
+            head = 0
+            while head < len(group):
+                gx, gy = group[head]
+                head += 1
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    qx, qy = gx + dx, gy + dy
+                    if not (0 <= qx < width and 0 <= qy < height):
+                        edge = True
+                    elif (qx, qy) in rock:
+                        continue
+                    elif (qx, qy) not in seen:
+                        seen.add((qx, qy))
+                        group.append((qx, qy))
+            if edge or len(group) > POCKET_CELLS:
+                continue
+            if any((blocks[gy * width + gx] & 0x3ff) in tiles for gx, gy in group):
+                continue
+            inside = set(group)
+            ring = {(gx + dx, gy + dy) for gx, gy in group
+                    for dx in (-1, 0, 1) for dy in (-1, 0, 1)} - inside
+            if ring <= rock:
+                found.append(group)
+    return found
+
+
 def joins_belt(cells, width, height, level=16):
     """A raised border is safe only when every outer lattice edge meets it."""
     for y in range(height):
@@ -157,6 +202,10 @@ def make_layout(entry, game=GAME):
             # A single inaccessible floor tile in the cliff was interpreted
             # as a pit, pinching its neighboring rock into a distorted bowl.
             rock.add((x, y))
+    for pocket in enclosed_pockets(rock, width, height, blocks, tiles):
+        # A floor tile drawn inside the rock is the rock's own top: the
+        # artist's break in the wall, never a place the player stands.
+        rock.update(pocket)
     gw, gh = width * 4 + 1, height * 4 + 1
     distances = [[10_000] * gw for _ in range(gh)]
     queue = deque()
