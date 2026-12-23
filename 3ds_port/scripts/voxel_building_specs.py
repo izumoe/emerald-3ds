@@ -3682,6 +3682,42 @@ def house_with_bed():
     ]
 
 
+# ── Cutters' house, Rustboro ───────────────────────────────────────────────
+#
+# The plain room's shell (plain_room) with its furniture modelled: the
+# bookcase, the two plants and the chair seats are the other houses', pixel
+# for pixel, and stand here as they are (gen_voxel_buildings.reuse_pieces).
+# The glass case, the fridge, the sink and its tap, the table and the chairs'
+# backs are drawn on this room's own yellow plaster and grey tiled floor.
+
+CUTTERS_WALL = ("ded552", "f6f6a4", "ffffff", "9c9410", "7b7331", "8b8b8b", "b4b4a4")
+CUTTERS_FLOOR = ("d5d5b4", "f6f6a4", "b4b4a4", "8b8b8b", "ded552")
+
+
+def cutters_room():
+    fl, wall = CUTTERS_FLOOR, CUTTERS_WALL
+    return [
+        # the two chairs east of the table and the one west: their seats are
+        # the other houses' (reused), their backs the slabs drawn here
+        piece("chair_e1_back", [(170, 64, 174, 80)], 9, leave=fl, solid=True),
+        piece("chair_e2_back", [(170, 80, 174, 96)], 9, leave=fl, solid=True),
+        piece("chair_w_back", [(114, 80, 118, 96)], 9, leave=fl, solid=True),
+        # on its legs; its cloth's stripes run front to back, so its sides
+        # are the cloth's edge, not its front's stripes again
+        piece("table", [(128, 64, 158, 95)], 9, leave=fl, solid=True, side="plain"),
+        # the glass case against the back wall
+        piece("case", [(32, 12, 64, 40)], 20, leave=wall + fl, back=32),
+        # the kitchen along the back wall: the tap on the sink, the sink and
+        # hob, the fridge. The tap leaves the plaster and the top of the
+        # sink it stands on round its spokes; the sink's front's foot is
+        # broken at its ends by the floor's own pixels, so its sides take
+        # its front's plain stuff, not its two doors and their split
+        piece("tap", [(149, 16, 158, 25)], 8, base=8, leave=wall[:2] + ("d5d5b4",)),
+        piece("sink", [(144, 21, 176, 40)], 8, leave=wall + fl, against=32, side="plain"),
+        piece("fridge", [(128, 10, 144, 40)], 24, leave=wall + fl, back=32),
+    ] + own_shell(plain_room(11, 9, 4, True))
+
+
 # Its sliding doors (field_specials.c PetalburgGymSetDoorMetatiles): (x, y)
 # of each one's top cell, the room's back wall's first row; its bottom cell
 # under it. PetalburgGymSlideOpenRoomDoors opens them through five frames
@@ -3766,7 +3802,6 @@ PLAIN_ROOMS = [
     ("LAYOUT_PACIFIDLOG_TOWN_HOUSE2", 10, 9, 0x3A3, 5, True),
     ("LAYOUT_RUSTBORO_CITY_HOUSE", 12, 9, 0x32C, 3, True),
     ("LAYOUT_RUSTBORO_CITY_HOUSE1", 13, 8, 0x32C, 4, True),
-    ("LAYOUT_RUSTBORO_CITY_CUTTERS_HOUSE", 11, 9, 0x32C, 4, True),
     ("LAYOUT_FORTREE_CITY_HOUSE1", 8, 6, 0x3D9, 2, True),
     ("LAYOUT_FORTREE_CITY_HOUSE2", 8, 6, 0x3D9, 1, True),
     ("LAYOUT_ROUTE116_TUNNELERS_REST_HOUSE", 10, 9, 0x229, 3, True),
@@ -8890,6 +8925,13 @@ SPECS = [
         # Petalburg's second house, and two more maps'
         "name": "house_with_bed",
         "interior": {"layout": "LAYOUT_HOUSE_WITH_BED", "ground": [0x223], "pieces": own_shell(house_with_bed())},
+    },
+    {
+        # Cutters' house in Rustboro: the plain room's shell, its furniture
+        # modelled (the other houses' where they draw the same)
+        "name": "cutters_house",
+        "interior": {"layout": "LAYOUT_RUSTBORO_CITY_CUTTERS_HOUSE", "ground": [0x32C],
+                     "pieces": cutters_room()},
     },
 ] + [
     {
