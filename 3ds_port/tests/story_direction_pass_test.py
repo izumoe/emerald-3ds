@@ -1,7 +1,7 @@
 """Check the multi-map direction pass leaves story, GBA and battle cues intact."""
 from pathlib import Path
 import re, subprocess, tempfile
-root=Path(__file__).resolve().parents[2];patch=root/'patches/pokeemerald/0120-story-camera-direction.patch'
+root=Path(__file__).resolve().parents[2];patch=root/'patches/pokeemerald/0145-story-camera-direction.patch'
 paths=re.findall(r'^\+\+\+ b/(.+)$',patch.read_text(),re.M)
 assert len(paths)==14 and len(set(paths))==14
 
@@ -11,7 +11,7 @@ with tempfile.TemporaryDirectory() as tmp:
  t=Path(tmp)
  for rel in paths:
   p=t/rel;p.parent.mkdir(parents=True,exist_ok=True);p.write_text((root/'build/upstream'/rel).read_text())
- p115=root/'patches/pokeemerald/0115-camera-conversation-rhythm.patch'
+ p115=root/'patches/pokeemerald/0140-camera-conversation-rhythm.patch'
  subprocess.run(['git','apply']+['--include='+rel for rel in paths]+[str(p115)],cwd=t,check=True)
  before={rel:(t/rel).read_text() for rel in paths}
  subprocess.run(['git','apply','--check',str(patch)],cwd=t,check=True)

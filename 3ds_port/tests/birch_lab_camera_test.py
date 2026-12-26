@@ -10,7 +10,7 @@ with tempfile.TemporaryDirectory() as tmp:
     target = Path(tmp) / rel
     target.parent.mkdir(parents=True)
     target.write_text(new)
-    subprocess.run(['git', 'apply', '--reverse', str(root / 'patches/pokeemerald/0091-birch-lab-camera.patch')], cwd=tmp, check=True)
+    subprocess.run(['git', 'apply', '--reverse', str(root / 'patches/pokeemerald/0116-birch-lab-camera.patch')], cwd=tmp, check=True)
     old = target.read_text()
 
 def preprocess(source, port=False):

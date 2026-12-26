@@ -12,7 +12,7 @@ with tempfile.TemporaryDirectory() as t:
  p=Path(t)
  for f in files:
   q=p/f;q.parent.mkdir(parents=True,exist_ok=True);q.write_bytes((u/f).read_bytes())
- subprocess.run(['git','apply','--reverse',str(root/'patches/pokeemerald/0090-rusturf-stone-steven-cameras.patch')],cwd=p,check=True)
+ subprocess.run(['git','apply','--reverse',str(root/'patches/pokeemerald/0115-rusturf-stone-steven-cameras.patch')],cwd=p,check=True)
  for f in files:
   old=(p/f).read_text();new=(u/f).read_text()
   assert cpp(old)==cpp(new),('GBA',f)

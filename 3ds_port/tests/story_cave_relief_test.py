@@ -45,9 +45,18 @@ for lid in author.LAYOUTS:
              for xy, data in actual['cells'].items()}
     if lid == 'LAYOUT_GRANITE_CAVE_B2F':
         assert landing_walkable <= set(cells)
+    tiles = author.profile_for(entry)
+    # A floor tile the rock shuts in on every side is drawn into the rock's
+    # own top: it carries relief although it is drawn with the floor's tiles.
+    pockets = {cell for group in author.enclosed_pockets(
+        {(x, y) for y in range(height) for x in range(width)
+         if (blocks[y * width + x] & 0x3ff) in tiles
+         and ((blocks[y * width + x] >> 10) & 3) == 1},
+        width, height, blocks, tiles) for cell in group}
     # Existing boulders on raised floors follow their supporting terrain.
     allowed_models = ({(8, 14)} if lid == 'LAYOUT_GRANITE_CAVE_1F' else
                       {(21, 4), (30, 6)} if lid == 'LAYOUT_GRANITE_CAVE_B1F' else set())
+    allowed_models |= pockets & coverage[indices[lid]]['cells']
     assert (set(cells) & coverage[indices[lid]]['cells']) == allowed_models, (lid, 'model footprint')
     for (x, y), cell in cells.items():
         grid = cell['grid']
@@ -57,11 +66,11 @@ for lid in author.LAYOUTS:
         walkable = ((lid == 'LAYOUT_GRANITE_CAVE_B2F' and (x, y) in landing_walkable)
                     or (lid == 'LAYOUT_GRANITE_CAVE_B1F' and y <= 10
                         and ((blocks[y * width + x] >> 10) & 3) == 0))
-        assert ((blocks[y * width + x] >> 10) & 3) == (0 if walkable else 1), (lid, x, y)
-        tiles = author.profile_for(entry)
+        if (x, y) not in pockets:
+            assert ((blocks[y * width + x] >> 10) & 3) == (0 if walkable else 1), (lid, x, y)
         b1_support = (lid == 'LAYOUT_GRANITE_CAVE_B1F' and (x, y) in {
             (21, 4), (30, 6), (8, 9), (10, 9), (8, 10), (10, 10)})
-        if not (walkable or manual_b2 or b1_support
+        if not (walkable or manual_b2 or b1_support or (x, y) in pockets
                 or (lid == 'LAYOUT_GRANITE_CAVE_1F' and (x, y) == (8, 14))):
             assert (blocks[y * width + x] & 0x3ff) in tiles
         for dx, dy, edge, other in ((1, 0, [4, 9, 14, 19, 24], [0, 5, 10, 15, 20]),
@@ -112,7 +121,7 @@ assert len(manual_cells['LAYOUT_GRANITE_CAVE_B2F']) == 35
 
 b1 = saved['LAYOUT_GRANITE_CAVE_B1F']
 assert b1['depth_scale'] == .5 and b1['belt'] == 16
-assert len(b1['cells']) == 656 and max(max(cell['grid']) for cell in b1['cells'].values()) == 48
+assert len(b1['cells']) == 657 and max(max(cell['grid']) for cell in b1['cells'].values()) == 48
 assert b1['cells']['9,9']['grid'] == [v for v in (32, 28, 24, 20, 16) for _ in range(5)]
 assert b1['cells']['9,10']['grid'] == [v for v in (16, 12, 8, 4, 0) for _ in range(5)]
 assert b1['cells']['9,8']['grid'] == [32] * 25

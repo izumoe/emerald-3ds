@@ -6,7 +6,8 @@ import tempfile
 from voxel_runtime_test import function
 
 ROOT = Path(__file__).resolve().parents[1]
-video = (ROOT / "src/3ds_video.c").read_text()
+from video_text import read_video
+video = read_video()
 source = r'''
 #include <assert.h>
 #include <stdbool.h>

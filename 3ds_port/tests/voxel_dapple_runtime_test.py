@@ -39,7 +39,7 @@ static VoxelMapInstance world = {24, 11};
 static VoxelWeatherClass weather;
 static const VoxelMapInstance *VoxelWorld_Instance(int i) { (void)i; return &world; }
 static VoxelWeatherClass VoxelWorld_Weather(void) { return weather; }
-static C3D_Tex sDappleTex, sForestDappleTex, sCausticTex;
+static C3D_Tex sDappleTex, sForestDappleTex, sCausticTex, sGlitNoiseTex;
 static bool sHaveDapple, sHaveForestDapple, sHaveCaustic;
 static uint8_t openData[128 * 128], forestData[128 * 128];
 static unsigned allocations;
@@ -66,9 +66,13 @@ static VoxelDappleSun sDappleSun;
 static int sDappleAnchorX, sDappleAnchorZ, sUniDappleU, sUniDappleV = 1;
 static float uploaded[2][4];
 #define GPU_VERTEX_SHADER 0
-static void C3D_FVUnifSet(int shader, int id, float x, float y, float z, float w) {
-    (void)shader; uploaded[id][0] = x; uploaded[id][1] = y;
+#define DRAW_SET_DAPPLE_U 0
+#define DRAW_SET_DAPPLE_V 1
+static struct { unsigned dapples; } sSetupAsked, sSetupKept;
+static unsigned SetUniform(int slot, int id, float x, float y, float z, float w) {
+    (void)slot; uploaded[id][0] = x; uploaded[id][1] = y;
     uploaded[id][2] = z; uploaded[id][3] = w;
+    return 0;
 }
 '''
 for signature in ('static bool MakeDappleTexture(', 'static void MakeDapple(void)\n{',

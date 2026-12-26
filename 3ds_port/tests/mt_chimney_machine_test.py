@@ -18,10 +18,16 @@ buildings_path = Path(os.environ.get('VOXEL_BUILDINGS', game / '3ds_port/romfs/v
 relief = vf.parse(relief_path.read_bytes())
 lid = vf.layout_index('LAYOUT_MT_CHIMNEY')
 assert relief['layouts'][lid]['belt'] == 2
-assert relief['cuts'][(lid, 14, 5)] == [vf.NO_VARIANT, 112, vf.NONE16, 0x31c, 0, 16]
-assert relief['cuts'][(lid, 14, 6)] == [vf.NO_VARIANT, 112, 0x31c, 0x27f, 0, 16]
+# The terraces cut the crater from the drawing's own tiles; behind the machine
+# the machine's own metatiles (its top 0x355, its face 0x304) give way to the
+# clean cliff, or they would stretch the machine down the cliff.
+assert relief['cuts'][(lid, 14, 5)] == [vf.NO_VARIANT, 16, vf.NONE16, 0x274, 0xff, 0]
+assert relief['cuts'][(lid, 14, 6)] == [vf.NO_VARIANT, 112, 0x272, 0x31c, 0xff, 8]
 for y in (7, 8):
-    assert relief['cuts'][(lid, 14, y)][2] == 0x31c
+    assert relief['cuts'][(lid, 14, y)][2] == 0x272
+for y in (5, 6, 7, 8):
+    record = relief['cuts'][(lid, 14, y)]
+    assert 0x355 not in (record[2], record[3]) and 0x304 not in (record[2], record[3])
 placements = engine.Buildings(str(buildings_path)).placements
 assert any(p[0] == lid and p[2:4] == (14, 5) for p in placements)
 assert any(p[0] == lid and p[2:4] == (16, 7) for p in placements)

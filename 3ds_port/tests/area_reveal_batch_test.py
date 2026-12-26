@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-patch = root / 'patches/pokeemerald/0129-area-reveal-batch.patch'
+patch = root / 'patches/pokeemerald/0154-area-reveal-batch.patch'
 names = ('PetalburgCity', 'SlateportCity')
 
 def cpp(text):

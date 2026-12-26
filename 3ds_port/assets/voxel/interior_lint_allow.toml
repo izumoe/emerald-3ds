@@ -223,3 +223,13 @@ under = "the boulder and its stones are drawn in the floor's own greys, inside t
 
 [allow.sky_pillar_1f_rubble_13_13]
 under = "the boulder and its stones are drawn in the floor's own greys, inside their outline: their feet are the rubble's, not the floor under it"
+
+# Rusturf Tunnel: the yellow rock clusters are drawn mossy green through and
+# through, and the cave floor beside them is the same green; the faults below
+# are the rock's own foot and the floor's greens, not the room stood up on it.
+[allow.rusturf_rocks_yellow_rock_203]
+under = "its foot rows are the rock's own mossy greens inside its outline: its foot, not the floor stood up as a wall"
+backdrop = "the greens round the rock's tile are the rock's own greens (5a835a, 5aac62, 73c583): the cave floor beside it, not a wall or a picture carried on it"
+
+[allow.rusturf_rocks_yellow_rock_204]
+backdrop = "the greens round the rock's tile are the rock's own greens (5a835a, 5aac62, 73c583): the cave floor beside it, not a wall or a picture carried on it"

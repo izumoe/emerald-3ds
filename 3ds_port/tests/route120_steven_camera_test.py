@@ -5,7 +5,7 @@ root=Path(__file__).resolve().parents[2];rel=Path('data/maps/Route120/scripts.in
 new=(root/'build/upstream'/rel).read_text()
 with tempfile.TemporaryDirectory() as tmp:
  p=Path(tmp)/rel;p.parent.mkdir(parents=True);p.write_text(new)
- subprocess.run(['git','apply','--reverse',str(root/'patches/pokeemerald/0099-route120-steven-camera.patch')],cwd=tmp,check=True)
+ subprocess.run(['git','apply','--reverse',str(root/'patches/pokeemerald/0124-route120-steven-camera.patch')],cwd=tmp,check=True)
  old=p.read_text()
 def cpp(s,port=False):return subprocess.check_output(['cpp','-P','-x','c']+(['-DPORT_BRIDGE'] if port else [])+['-'],input=s.encode()).decode()
 def story(s):return [x.strip() for x in s.splitlines() if x.strip() and not x.strip().startswith(('camera_','waitcamera','@'))]

@@ -5,7 +5,8 @@ import subprocess
 import tempfile
 
 
-source = (Path(__file__).resolve().parents[1] / "src/3ds_video.c").read_text(encoding="utf-8-sig")
+from video_text import read_video
+source = read_video()
 signature = "static float DofQuadDepth(float distance)"
 start = source.index(signature)
 end = source.index("\n}", start) + 2

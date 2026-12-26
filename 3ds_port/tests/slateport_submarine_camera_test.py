@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[2]
-patch = root / 'patches/pokeemerald/0149-slateport-submarine-camera.patch'
+patch = root / 'patches/pokeemerald/0174-slateport-submarine-camera.patch'
 paths = [Path('data/maps/SlateportCity/scripts.inc'), Path('data/maps/SlateportCity_Harbor/scripts.inc')]
 with tempfile.TemporaryDirectory() as tmp:
     for rel in paths:

@@ -58,7 +58,7 @@ assert len(promo_species) <= 48 # three 16-bit pending variables
 sea = scripts.split('PortMysteryGift_EventScript_OldSeaMap::', 1)[1].split('PortMysteryGift_EventScript_OldSeaMapAlready::', 1)[0]
 assert sea.index('checkitemspace ITEM_OLD_SEA_MAP') < sea.index('giveitem ITEM_OLD_SEA_MAP')
 assert 'FLAG_ENABLE_SHIP_FARAWAY_ISLAND' in sea and 'clearflag FLAG_UNUSED_0x04C' in sea
-assert 'sDescCrossRegion' in menu and 'sDescAura' in menu
+assert 'sDescMovedStory' in menu and 'sDescStoryEvent' in menu and 'sDescAura' in menu
 print('PASS regional filters, independent Mew gifts and Old Sea Map handoff')
 
 # Icons are released without using the temporary item sprite template.
@@ -71,7 +71,14 @@ print('PASS catalog icon setup and cleanup hooks')
 assert '#define PORT_CATALOG_ROWS 11' in menu
 assert 'PortGiftForRegion' in menu and 'PortGiftRegionCount' in menu
 assert 'sPortCatalogWindows' in menu and 'sRegionNames' in menu
-assert 'sDescFaraway' in menu and 'sDescCrossRegion' in menu
+assert 'sDescFaraway' in menu and 'sPortGiftInGame' in menu and 'sCatalogMarkStory' in menu
+assert 'PortGiftIsStoryEvent(gift)' in menu
+assert all(flag in menu for flag in (
+    'FLAG_AURORA_TICKET_GIVEN',
+    'FLAG_MYSTIC_TICKET_GIVEN',
+    'FLAG_EON_TICKET_GIVEN',
+    'FLAG_ITEM_ABANDONED_SHIP_OLD_SEA_MAP',
+))
 assert all(x in menu for x in ('sDescJaa', 'sDescMystery', 'sDescSpace', 'sDescRocks', 'sDescAura'))
 print('PASS dedicated regional catalog descriptions and layout')
 

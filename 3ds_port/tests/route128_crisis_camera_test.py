@@ -5,7 +5,7 @@ import tempfile
 
 root = Path(__file__).resolve().parents[2]
 rel = Path('data/maps/Route128/scripts.inc')
-patch = root / 'patches/pokeemerald/0142-route128-crisis-camera.patch'
+patch = root / 'patches/pokeemerald/0167-route128-crisis-camera.patch'
 with tempfile.TemporaryDirectory() as tmp:
     target = Path(tmp) / rel
     target.parent.mkdir(parents=True)

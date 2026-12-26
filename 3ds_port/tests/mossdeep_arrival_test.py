@@ -5,7 +5,7 @@ import tempfile
 
 root = Path(__file__).resolve().parents[2]
 rel = Path('data/maps/MossdeepCity/scripts.inc')
-patch = root / 'patches/pokeemerald/0130-mossdeep-arrival.patch'
+patch = root / 'patches/pokeemerald/0155-mossdeep-arrival.patch'
 with tempfile.TemporaryDirectory() as tmp:
     folder = Path(tmp)
     source = folder / rel

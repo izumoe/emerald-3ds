@@ -5,7 +5,7 @@ import tempfile
 
 root = Path(__file__).resolve().parents[2]
 rel = Path('data/maps/Route104/scripts.inc')
-patch = root / 'patches/pokeemerald/0135-dewford-arrival.patch'
+patch = root / 'patches/pokeemerald/0160-dewford-arrival.patch'
 with tempfile.TemporaryDirectory() as tmp:
     folder = Path(tmp)
     source = folder / rel

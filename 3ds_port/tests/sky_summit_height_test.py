@@ -20,6 +20,5 @@ with tempfile.TemporaryDirectory(prefix='sky-summit-') as directory:
                     '-DVOXEL_RELIEF_PATH=getenv("SKY_TEST_FILE")',
                     str(Path(__file__).with_suffix('.c')),
                     str(port / 'src/voxel/voxel_relief.c'), '-lm', '-o', str(exe)], check=True)
-    subprocess.run([str(exe), str(vf.layout_index('LAYOUT_SKY_PILLAR_TOP')),
-                    str(vf.layout_index('LAYOUT_SKY_PILLAR_TOP_CLEAN'))],
+    subprocess.run([str(exe), str(vf.layout_index('LAYOUT_SKY_PILLAR_TOP'))],
                    env={**os.environ, 'SKY_TEST_FILE': relief}, check=True)

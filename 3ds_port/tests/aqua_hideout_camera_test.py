@@ -5,7 +5,7 @@ import tempfile
 
 root = Path(__file__).resolve().parents[2]
 scenes = [
-    ('data/maps/AquaHideout_B2F/scripts.inc', '0150-aqua-hideout-escape-camera.patch'),
+    ('data/maps/AquaHideout_B2F/scripts.inc', '0175-aqua-hideout-escape-camera.patch'),
 ]
 for rel, name in scenes:
     patch = root / 'patches/pokeemerald' / name
